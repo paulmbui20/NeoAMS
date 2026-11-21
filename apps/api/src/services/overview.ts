@@ -10,8 +10,13 @@ export const createOverviewService = ({ db }: { db: Db }) => {
    * (+03:00, no DST), so the day boundaries are fixed offsets.
    */
   const dayWindow = (date: Date) => {
+    const nairobiDate = new Date(date.getTime() + 3 * 3600_000);
     const start = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) -
+      Date.UTC(
+        nairobiDate.getUTCFullYear(),
+        nairobiDate.getUTCMonth(),
+        nairobiDate.getUTCDate(),
+      ) -
         3 * 3600_000,
     );
     const end = new Date(start.getTime() + 24 * 3600_000);
@@ -139,7 +144,7 @@ export const createOverviewService = ({ db }: { db: Db }) => {
         .get()?.c ?? 0;
 
     return {
-      date: now.toISOString().slice(0, 10),
+      date: new Date(now.getTime() + 3 * 3600_000).toISOString().slice(0, 10),
       arrivals,
       departures,
       inHouse,
@@ -156,7 +161,73 @@ export const createOverviewService = ({ db }: { db: Db }) => {
     };
   };
 
-  return { today };
+  const activity = (propertyId: number, now: Date) => {
+    const { start: todayStart, end } = dayWindow(now);
+    const start = new Date(todayStart.getTime() - 13 * 24 * 3600_000);
+    const validStatuses = [
+      "pending",
+      "confirmed",
+      "checked_in",
+      "checked_out",
+    ] as const;
+    const checkInDay = sql<string>`date(${bookings.checkInDate} / 1000, 'unixepoch', '+3 hours')`;
+    const checkOutDay = sql<string>`date(${bookings.checkOutDate} / 1000, 'unixepoch', '+3 hours')`;
+    const arrivals = db
+      .select({
+        date: checkInDay,
+        count: sql<number>`count(*)`,
+      })
+      .from(bookings)
+      .innerJoin(rooms, eq(rooms.id, bookings.roomId))
+      .where(
+        and(
+          eq(rooms.propertyId, propertyId),
+          gte(bookings.checkInDate, start),
+          lt(bookings.checkInDate, end),
+          inArray(bookings.status, validStatuses),
+        ),
+      )
+      .groupBy(checkInDay)
+      .all();
+    const departures = db
+      .select({
+        date: checkOutDay,
+        count: sql<number>`count(*)`,
+      })
+      .from(bookings)
+      .innerJoin(rooms, eq(rooms.id, bookings.roomId))
+      .where(
+        and(
+          eq(rooms.propertyId, propertyId),
+          gte(bookings.checkOutDate, start),
+          lt(bookings.checkOutDate, end),
+          inArray(bookings.status, validStatuses),
+        ),
+      )
+      .groupBy(checkOutDay)
+      .all();
+
+    const arrivalsByDay = new Map(arrivals.map((row) => [row.date, row.count]));
+    const departuresByDay = new Map(
+      departures.map((row) => [row.date, row.count]),
+    );
+    const data = Array.from({ length: 14 }, (_, index) => {
+      const date = new Date(
+        start.getTime() + index * 24 * 3600_000 + 3 * 3600_000,
+      )
+        .toISOString()
+        .slice(0, 10);
+      return {
+        date,
+        arrivals: arrivalsByDay.get(date) ?? 0,
+        departures: departuresByDay.get(date) ?? 0,
+      };
+    });
+
+    return { data };
+  };
+
+  return { today, activity };
 };
 
 export type OverviewService = ReturnType<typeof createOverviewService>;

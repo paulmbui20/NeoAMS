@@ -1,5 +1,5 @@
 // src/services/billing.ts
-import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import type { Actor } from "../core/actor";
 import {
   ConflictError,
@@ -274,12 +274,13 @@ export const createBillingService = ({
 
     /** The review queue: `status=pending` shows guest-submitted proofs waiting for a human. */
     listPayments(propertyId: number, q: PaymentListInput) {
+      const paymentDay = sql`date(${payments.paymentDate} / 1000, 'unixepoch', '+3 hours')`;
       const where = and(
         eq(rooms.propertyId, propertyId),
         q.status ? eq(payments.status, q.status) : undefined,
+        q.from ? gte(paymentDay, q.from) : undefined,
+        q.to ? lte(paymentDay, q.to) : undefined,
       );
-      const joined = <T extends { innerJoin: Function }>(b: T) => b; // (kept inline below for type clarity)
-      void joined;
       const total = db
         .select({ n: count() })
         .from(payments)
@@ -314,7 +315,7 @@ export const createBillingService = ({
         .innerJoin(rooms, eq(rooms.id, bookings.roomId))
         .innerJoin(guests, eq(guests.id, bookings.guestId))
         .where(where)
-        .orderBy(desc(payments.id))
+        .orderBy(desc(payments.paymentDate), desc(payments.id))
         .limit(q.limit)
         .offset(q.offset)
         .all();

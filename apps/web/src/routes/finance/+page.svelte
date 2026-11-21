@@ -20,6 +20,7 @@
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
+  import { LineChart } from "layerchart";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
     centsToShillings,
@@ -54,7 +55,13 @@
 
   type Revenue = {
     groupBy: string;
-    data: { period: string; totalCents: number; bookings: number }[];
+    data: {
+      period: string;
+      totalCents: number;
+      collectedCents: number;
+      expenseCents: number;
+      bookings: number;
+    }[];
   };
 
   type Expense = {
@@ -130,6 +137,8 @@
   let revenue = $state<Revenue | null>(null);
   let expenses = $state<Expense[]>([]);
   let payments = $state<Payment[]>([]);
+  let expenseTotal = $state(0);
+  let paymentTotal = $state(0);
   let expenseCategories = $state<ExpenseCategory[]>([]);
   let paymentOptions = $state<PaymentOption[]>([]);
   let loading = $state(false);
@@ -212,30 +221,56 @@
       revenue = null;
       expenses = [];
       payments = [];
+      expenseTotal = 0;
+      paymentTotal = 0;
+      return;
+    }
+    if (from && to && from > to) {
+      error = "The start date must be on or before the end date.";
+      summary = null;
+      revenue = null;
+      expenses = [];
+      payments = [];
+      expenseTotal = 0;
+      paymentTotal = 0;
       return;
     }
     loading = true;
     error = null;
     try {
+      const rangeDays =
+        from && to
+          ? (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+            86_400_000
+          : 0;
+      const groupBy = rangeDays > 62 ? "month" : "day";
       const [summaryResult, revenueResult, expenseResult, paymentResult] =
         await Promise.all([
           api.get<Summary>(`/properties/${propertyId}/reports/summary`, {
             query: { from, to },
           }),
           api.get<Revenue>(`/properties/${propertyId}/reports/revenue`, {
-            query: { from, to, groupBy: "day" },
+            query: { from, to, groupBy },
           }),
-          api.get<{ data: Expense[] }>(`/properties/${propertyId}/expenses`, {
+          api.get<{
+            data: Expense[];
+            meta: { total: number };
+          }>(`/properties/${propertyId}/expenses`, {
             query: { from, to, limit: 50, offset: 0 },
           }),
-          api.get<{ data: Payment[] }>(`/properties/${propertyId}/payments`, {
-            query: { limit: 50, offset: 0 },
+          api.get<{
+            data: Payment[];
+            meta: { total: number };
+          }>(`/properties/${propertyId}/payments`, {
+            query: { from, to, limit: 50, offset: 0 },
           }),
         ]);
       summary = summaryResult;
       revenue = revenueResult;
       expenses = expenseResult.data;
       payments = paymentResult.data;
+      expenseTotal = expenseResult.meta.total;
+      paymentTotal = paymentResult.meta.total;
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         error =
@@ -250,6 +285,8 @@
       revenue = null;
       expenses = [];
       payments = [];
+      expenseTotal = 0;
+      paymentTotal = 0;
     } finally {
       loading = false;
     }
@@ -728,9 +765,53 @@
     }
   });
 
-  const peak = $derived(
-    Math.max(1, ...(revenue?.data.map((r) => r.totalCents) ?? [1])),
-  );
+  const financialTrend = $derived.by(() => {
+    if (!revenue) return [];
+    const valuesByPeriod = new Map(
+      revenue.data.map((row) => [row.period, row]),
+    );
+    if (!from || !to || from > to) {
+      return revenue.data.map((row) => ({
+        period: row.period,
+        roomRevenue: row.totalCents / 100,
+        collectedCash: row.collectedCents / 100,
+        expenses: row.expenseCents / 100,
+      }));
+    }
+
+    const periods: string[] = [];
+    const start = new Date(`${from}T00:00:00Z`);
+    const end = new Date(`${to}T00:00:00Z`);
+    if (revenue.groupBy === "month") {
+      start.setUTCDate(1);
+      end.setUTCDate(1);
+      for (
+        const cursor = new Date(start);
+        cursor <= end;
+        cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+      ) {
+        periods.push(cursor.toISOString().slice(0, 7));
+      }
+    } else {
+      for (
+        const cursor = new Date(start);
+        cursor <= end;
+        cursor.setUTCDate(cursor.getUTCDate() + 1)
+      ) {
+        periods.push(cursor.toISOString().slice(0, 10));
+      }
+    }
+
+    return periods.map((period) => {
+      const row = valuesByPeriod.get(period);
+      return {
+        period,
+        roomRevenue: (row?.totalCents ?? 0) / 100,
+        collectedCash: (row?.collectedCents ?? 0) / 100,
+        expenses: (row?.expenseCents ?? 0) / 100,
+      };
+    });
+  });
 </script>
 
 <PageHeader
@@ -748,26 +829,37 @@
     class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
   >
     <form
-      class="flex flex-col gap-2 sm:flex-row sm:items-end"
+      class="grid min-w-0 grid-cols-2 items-end gap-2 sm:flex"
       onsubmit={(e) => {
         e.preventDefault();
         void load();
       }}
     >
-      <div class="sm:w-40">
+      <div class="min-w-0 sm:w-40">
         <label class="label" for="from">From</label>
         <Input id="from" type="date" bind:value={from} />
       </div>
-      <div class="sm:w-40">
+      <div class="min-w-0 sm:w-40">
         <label class="label" for="to">To</label>
         <Input id="to" type="date" bind:value={to} />
       </div>
-      <Button type="submit" {loading}>Filter</Button>
+      <Button
+        type="submit"
+        {loading}
+        class="col-span-2 w-full sm:col-span-1 sm:w-auto"
+      >
+        Filter
+      </Button>
     </form>
 
-    <div class="flex gap-2">
+    <div
+      class={canManagePaymentOptions
+        ? "grid grid-cols-2 gap-2 sm:flex"
+        : "grid grid-cols-1 gap-2 sm:flex"}
+    >
       <Button
         variant="secondary"
+        class="w-full sm:w-auto"
         onclick={() => {
           newCategory();
           categoryEditorOpen = false;
@@ -780,16 +872,19 @@
       {#if canManagePaymentOptions}
         <Button
           variant="secondary"
+          class="w-full sm:w-auto"
           onclick={() => (managingPaymentOptions = true)}
         >
           <CreditCard class="size-4 mr-1.5" />
           Payment Methods
         </Button>
       {/if}
-      <Button onclick={openAddExpenseModal}>
-        <Plus class="size-4 mr-1.5" />
-        Record Expense
-      </Button>
+      <div class="col-span-2 sm:col-span-1">
+        <Button full class="sm:w-auto" onclick={openAddExpenseModal}>
+          <Plus class="size-4 mr-1.5" />
+          Record Expense
+        </Button>
+      </div>
     </div>
   </div>
 
@@ -799,44 +894,48 @@
     </div>
   {:else if summary}
     <!-- Metrics Grid -->
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="panel p-4">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="panel min-w-0 p-4">
         <p class="text-xs font-medium text-ink-muted">Room Revenue</p>
         <p
-          class="mt-1.5 text-2xl font-semibold text-ink tabular-nums"
+          class="mt-1.5 text-xl font-semibold text-ink tabular-nums sm:text-2xl"
           data-numeric
         >
           {formatMoney(summary.roomRevenueCents)}
         </p>
         <p class="mt-0.5 text-xs text-ink-muted">
-          from {summary.bookings} booking{summary.bookings === 1 ? "" : "s"}
+          from {summary.bookings} completed
+          {summary.bookings === 1 ? "stay" : "stays"}
         </p>
       </div>
 
-      <div class="panel p-4">
+      <div class="panel min-w-0 p-4">
         <p class="text-xs font-medium text-ink-muted">Collected Cash</p>
         <p
-          class="mt-1.5 text-2xl font-semibold text-ink tabular-nums"
+          class="mt-1.5 text-xl font-semibold text-ink tabular-nums sm:text-2xl"
           data-numeric
         >
           {formatMoney(summary.collectedCents)}
         </p>
+        <p class="mt-0.5 text-xs text-ink-muted">
+          Successful payments less refunds
+        </p>
       </div>
 
-      <div class="panel p-4">
+      <div class="panel min-w-0 p-4">
         <p class="text-xs font-medium text-ink-muted">Expenses</p>
         <p
-          class="mt-1.5 text-2xl font-semibold text-ink tabular-nums"
+          class="mt-1.5 text-xl font-semibold text-ink tabular-nums sm:text-2xl"
           data-numeric
         >
           {formatMoney(summary.expenseCents)}
         </p>
       </div>
 
-      <div class="panel p-4">
-        <p class="text-xs font-medium text-ink-muted">Net Balance</p>
+      <div class="panel min-w-0 p-4">
+        <p class="text-xs font-medium text-ink-muted">Net Cash Flow</p>
         <p
-          class="mt-1.5 text-2xl font-semibold tabular-nums {summary.netCents <
+          class="mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl {summary.netCents <
           0
             ? 'text-error'
             : 'text-success'}"
@@ -844,34 +943,43 @@
         >
           {formatMoney(summary.netCents)}
         </p>
+        <p class="mt-0.5 text-xs text-ink-muted">Collections less expenses</p>
       </div>
     </div>
 
-    <!-- Revenue Chart -->
-    {#if revenue && revenue.data.length > 0}
+    <!-- Financial activity chart -->
+    {#if revenue && financialTrend.length > 0}
       <div class="mt-4">
         <Card
-          title="Daily Revenue"
-          description="Bucket of room revenue by stay departure date."
+          title={revenue.groupBy === "month"
+            ? "Monthly financial activity"
+            : "Daily financial activity"}
+          description="Room revenue is recognized at checkout; collections include successful payments less refunds. Values are in KES."
         >
-          <div class="flex h-36 items-end gap-1 pt-4">
-            {#each revenue.data as row (row.period)}
-              <div
-                class="group flex min-w-0 flex-1 flex-col items-center gap-1"
-              >
-                <div
-                  class="w-full rounded-t bg-ink-200 dark:bg-ink-700 transition-colors group-hover:bg-ink-900 dark:group-hover:bg-ink-300"
-                  style={`height: ${Math.max(
-                    2,
-                    Math.round((row.totalCents / peak) * 100),
-                  )}px`}
-                  title={`${row.period}: ${formatMoney(row.totalCents)}`}
-                ></div>
-                <span class="truncate text-2xs text-ink-muted">
-                  {row.period?.slice(8) ?? "—"}
-                </span>
-              </div>
-            {/each}
+          <div class="min-w-0" role="img" aria-label="Financial activity trend">
+            <LineChart
+              data={financialTrend}
+              x="period"
+              series={[
+                {
+                  key: "roomRevenue",
+                  label: "Room revenue",
+                  color: "var(--color-blue-500)",
+                },
+                {
+                  key: "collectedCash",
+                  label: "Collected cash",
+                  color: "var(--color-emerald-500)",
+                },
+                {
+                  key: "expenses",
+                  label: "Expenses",
+                  color: "var(--color-orange-500)",
+                },
+              ]}
+              height={280}
+              legend
+            />
           </div>
         </Card>
       </div>
@@ -880,7 +988,7 @@
     <!-- Tabs: Payments vs Expenses -->
     <div class="mt-6">
       <div class="mb-4 flex gap-1 border-b border-line">
-        {#each [{ key: "payments", label: `Payments (${payments.length})` }, { key: "expenses", label: `Expenses (${expenses.length})` }] as option (option.key)}
+        {#each [{ key: "payments", label: `Payments (${paymentTotal})` }, { key: "expenses", label: `Expenses (${expenseTotal})` }] as option (option.key)}
           <button
             type="button"
             class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors cursor-pointer {tab ===

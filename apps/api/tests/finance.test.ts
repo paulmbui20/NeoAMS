@@ -10,7 +10,7 @@ import {
   type TestCtx,
 } from "./helpers";
 import { eq } from "drizzle-orm";
-import { bookings, guests, payments } from "../src/db/schema";
+import { bookings, expenses, guests, payments } from "../src/db/schema";
 
 describe("finance", () => {
   let ctx: TestCtx;
@@ -352,19 +352,97 @@ describe("finance", () => {
     expect(body.bookings).toBe(1);
   });
 
+  it("calculates net cash from collections minus expenses for the selected dates", async () => {
+    const guest = ctx.db
+      .insert(guests)
+      .values({
+        firstName: "Cash",
+        lastName: "Flow",
+        phone: "+254700001235",
+      })
+      .returning()
+      .get();
+    const date = new Date("2031-02-01T12:00:00.000Z");
+    const booking = ctx.db
+      .insert(bookings)
+      .values({
+        guestId: guest.id,
+        roomId: 1,
+        bookingReferenceCode: "FIN-CASH1",
+        status: "confirmed",
+        rateType: "nightly",
+        checkInDate: new Date("2031-02-01T11:00:00.000Z"),
+        checkOutDate: new Date("2031-02-03T07:00:00.000Z"),
+        adults: 1,
+        children: 0,
+        totalCostCents: 17_500,
+        depositRequiredCents: 0,
+        source: "walk_in",
+        createdBy: null,
+        createdAt: date,
+        updatedAt: date,
+      })
+      .returning()
+      .get();
+    ctx.db
+      .insert(payments)
+      .values({
+        bookingId: booking.id,
+        type: "payment",
+        amountCents: 17_500,
+        paymentMethod: "cash",
+        status: "succeeded",
+        transactionReferenceCode: "FIN-CASH1-PAY",
+        paymentDate: date,
+      })
+      .run();
+    ctx.db
+      .insert(expenses)
+      .values({
+        propertyId,
+        categoryId: 1,
+        description: "Cash-flow test expense",
+        amountCents: 6_000,
+        expenseDate: "2031-02-01",
+        recordedBy: null,
+      })
+      .run();
+
+    const res = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/reports/summary?from=2031-02-01&to=2031-02-01`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      roomRevenueCents: 0,
+      collectedCents: 17_500,
+      expenseCents: 6_000,
+      netCents: 11_500,
+      bookings: 0,
+    });
+  });
+
   it("groups revenue by day", async () => {
     const res = await ctx.app.inject({
       method: "GET",
-      url: `/api/v1/properties/${propertyId}/reports/revenue?groupBy=day`,
+      url: `/api/v1/properties/${propertyId}/reports/revenue?groupBy=day&from=2027-01-01&to=2027-01-31`,
       headers: { cookie },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.groupBy).toBe("day");
-    expect(body.data.length).toBe(1);
-    expect(body.data[0].totalCents).toBe(120_000);
-    expect(body.data[0].bookings).toBe(1);
-    expect(body.data[0].period).toBe("2027-01-20");
+    expect(body.data.length).toBe(2);
+    const completedDay = body.data.find(
+      (row: { period: string }) => row.period === "2027-01-20",
+    );
+    expect(completedDay.totalCents).toBe(120_000);
+    expect(completedDay.collectedCents).toBe(120_000);
+    expect(completedDay.bookings).toBe(1);
+    const expenseDay = body.data.find(
+      (row: { period: string }) => row.period === "2027-01-15",
+    );
+    expect(expenseDay.expenseCents).toBe(50_000);
   });
 
   it("groups revenue by month", async () => {
@@ -445,7 +523,7 @@ describe("finance", () => {
       headers: { cookie },
     });
     expect(allTime.statusCode).toBe(200);
-    expect(allTime.json().collectedCents).toBe(130_000);
+    expect(allTime.json().collectedCents).toBe(147_500);
 
     const throughJanuary20 = await ctx.app.inject({
       method: "GET",
@@ -454,6 +532,22 @@ describe("finance", () => {
     });
     expect(throughJanuary20.statusCode).toBe(200);
     expect(throughJanuary20.json().collectedCents).toBe(150_000);
+  });
+
+  it("filters and sorts payment rows by the selected payment dates", async () => {
+    const res = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/payments?from=2027-01-20&to=2027-01-20`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(
+      body.data.every((row: { paymentDate: string }) =>
+        row.paymentDate.startsWith("2027-01-20"),
+      ),
+    ).toBe(true);
+    expect(body.data[0].paymentDate >= body.data.at(-1).paymentDate).toBe(true);
   });
 
   it("excludes stays outside the window", async () => {

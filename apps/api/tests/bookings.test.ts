@@ -475,6 +475,34 @@ describe("desk bookings", () => {
     expect(res.json().meta.total).toBeGreaterThanOrEqual(3);
   });
 
+  it("orders bookings by most recent creation first", async () => {
+    const olderGuestId = await newGuest(
+      "Older",
+      "Reservation",
+      "+254700000115",
+    );
+    const older = await newBooking(olderGuestId, "2032-04-01", "2032-04-03");
+    const newerGuestId = await newGuest(
+      "Newer",
+      "Reservation",
+      "+254700000116",
+    );
+    const newer = await newBooking(newerGuestId, "2031-04-01", "2031-04-03");
+
+    const listed = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/bookings?limit=2`,
+      headers: { cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().data[0].reference).toBe(
+      newer.booking.bookingReferenceCode,
+    );
+    expect(listed.json().data[1].reference).toBe(
+      older.booking.bookingReferenceCode,
+    );
+  });
+
   it("reports zero remaining balance for a fully paid booking in the list", async () => {
     const guestId = await newGuest("Pia", "Paid", "+254700000114");
     const booking = await newBooking(guestId, "2031-02-01", "2031-02-03");

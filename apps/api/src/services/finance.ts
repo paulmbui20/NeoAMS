@@ -211,7 +211,7 @@ export const createFinanceService = ({ db }: { db: Db }) => {
       .map((r) => r.id);
 
   /** The calendar day a stay ended, in the property's timezone. */
-  const checkoutDay = sql`date(${bookings.checkOutDate} / 1000, 'unixepoch')`;
+  const checkoutDay = sql`date(${bookings.checkOutDate} / 1000, 'unixepoch', '+3 hours')`;
 
   /** Financial totals for a date window. */
   const summary = (propertyId: number, from?: string, to?: string) => {
@@ -246,7 +246,7 @@ export const createFinanceService = ({ db }: { db: Db }) => {
         .where(and(...expenseFilters))
         .get()?.total ?? 0;
 
-    const paymentDay = sql`date(${payments.paymentDate} / 1000, 'unixepoch')`;
+    const paymentDay = sql`date(${payments.paymentDate} / 1000, 'unixepoch', '+3 hours')`;
     const paymentFilters = [scoped, eq(payments.status, "succeeded")];
     if (from) paymentFilters.push(gte(paymentDay, from) as never);
     if (to) paymentFilters.push(lte(paymentDay, to) as never);
@@ -265,19 +265,19 @@ export const createFinanceService = ({ db }: { db: Db }) => {
         .where(and(...paymentFilters))
         .get()?.total ?? 0;
 
-    const bookingCount =
+    const completedBookings =
       db
         .select({ c: sql<number>`count(*)` })
         .from(bookings)
-        .where(scoped)
+        .where(and(...bookingFilters))
         .get()?.c ?? 0;
 
     return {
       roomRevenueCents: roomRevenue,
       collectedCents: collected,
       expenseCents: totalExpenses,
-      netCents: roomRevenue - totalExpenses,
-      bookings: bookingCount,
+      netCents: collected - totalExpenses,
+      bookings: completedBookings,
     };
   };
 
@@ -295,25 +295,104 @@ export const createFinanceService = ({ db }: { db: Db }) => {
     const bucket = groupBy === "month" ? "%Y-%m" : "%Y-%m-%d";
     // The format string is a fixed internal constant, never user input, so it
     // is inlined rather than bound as a query parameter.
-    const bucketExpr = sql`strftime(${sql.raw(`'${bucket}'`)}, ${bookings.checkOutDate} / 1000, 'unixepoch')`;
+    const bookingBucket = sql`strftime(${sql.raw(`'${bucket}'`)}, ${bookings.checkOutDate} / 1000, 'unixepoch', '+3 hours')`;
 
     const filters = [scoped, eq(bookings.status, "checked_out")];
     if (from) filters.push(gte(checkoutDay, from) as never);
     if (to) filters.push(lte(checkoutDay, to) as never);
 
-    const rows = db
+    const roomRows = db
       .select({
-        period: sql<string>`${bucketExpr}`,
+        period: sql<string>`${bookingBucket}`,
         totalCents: sql<number>`coalesce(sum(${bookings.totalCostCents}), 0)`,
         bookings: sql<number>`count(*)`,
       })
       .from(bookings)
       .where(and(...filters))
-      .groupBy(bucketExpr)
-      .orderBy(bucketExpr)
+      .groupBy(bookingBucket)
+      .orderBy(bookingBucket)
       .all();
 
-    return { groupBy, data: rows };
+    const paymentDay = sql`date(${payments.paymentDate} / 1000, 'unixepoch', '+3 hours')`;
+    const paymentBucket = sql`strftime(${sql.raw(`'${bucket}'`)}, ${payments.paymentDate} / 1000, 'unixepoch', '+3 hours')`;
+    const paymentFilters = [scoped, eq(payments.status, "succeeded")];
+    if (from) paymentFilters.push(gte(paymentDay, from) as never);
+    if (to) paymentFilters.push(lte(paymentDay, to) as never);
+
+    const paymentRows = db
+      .select({
+        period: sql<string>`${paymentBucket}`,
+        collectedCents: sql<number>`coalesce(sum(case
+          when ${payments.type} in ('deposit', 'payment') then ${payments.amountCents}
+          when ${payments.type} = 'refund' then -${payments.amountCents}
+          else 0
+        end), 0)`,
+      })
+      .from(payments)
+      .innerJoin(bookings, eq(bookings.id, payments.bookingId))
+      .innerJoin(rooms, eq(rooms.id, bookings.roomId))
+      .where(and(...paymentFilters))
+      .groupBy(paymentBucket)
+      .orderBy(paymentBucket)
+      .all();
+
+    const expenseBucket = sql`strftime(${sql.raw(`'${bucket}'`)}, ${expenses.expenseDate})`;
+    const expenseFilters = [eq(expenses.propertyId, propertyId)];
+    if (from) expenseFilters.push(gte(expenses.expenseDate, from));
+    if (to) expenseFilters.push(lte(expenses.expenseDate, to));
+    const expenseRows = db
+      .select({
+        period: sql<string>`${expenseBucket}`,
+        expenseCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)`,
+      })
+      .from(expenses)
+      .where(and(...expenseFilters))
+      .groupBy(expenseBucket)
+      .orderBy(expenseBucket)
+      .all();
+
+    type TrendRow = {
+      period: string;
+      totalCents: number;
+      collectedCents: number;
+      expenseCents: number;
+      bookings: number;
+    };
+    const byPeriod = new Map<string, TrendRow>();
+    const rowFor = (period: string) => {
+      let row = byPeriod.get(period);
+      if (!row) {
+        row = {
+          period,
+          totalCents: 0,
+          collectedCents: 0,
+          expenseCents: 0,
+          bookings: 0,
+        };
+        byPeriod.set(period, row);
+      }
+      return row;
+    };
+
+    for (const row of roomRows) {
+      Object.assign(rowFor(row.period), {
+        totalCents: row.totalCents,
+        bookings: row.bookings,
+      });
+    }
+    for (const row of paymentRows) {
+      rowFor(row.period).collectedCents = row.collectedCents;
+    }
+    for (const row of expenseRows) {
+      rowFor(row.period).expenseCents = row.expenseCents;
+    }
+
+    return {
+      groupBy,
+      data: [...byPeriod.values()].sort((a, b) =>
+        a.period.localeCompare(b.period),
+      ),
+    };
   };
 
   return {

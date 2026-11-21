@@ -573,7 +573,7 @@ export const createBookingService = ({
         .innerJoin(roomTypes, eq(roomTypes.id, rooms.roomTypeId))
         .innerJoin(guests, eq(guests.id, bookings.guestId))
         .where(where)
-        .orderBy(desc(bookings.checkInDate))
+        .orderBy(desc(bookings.createdAt), desc(bookings.id))
         .limit(q.limit)
         .offset(q.offset)
         .all();

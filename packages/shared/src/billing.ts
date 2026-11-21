@@ -1,7 +1,7 @@
 // src/validation/billing.ts
 import * as s from "superstruct";
 import { paymentMethods, paymentOptionKinds, paymentStatuses } from "./enums";
-import { Cents, int, pageShape, Phone, Ref, text } from "./common";
+import { Cents, int, pageShape, Phone, Ref, text, YmdDate } from "./common";
 
 export const RecordPayment = s.object({
   type: s.enums(["deposit", "payment"]),
@@ -51,6 +51,8 @@ export const SubmitProof = s.refine(
 
 export const PaymentListQuery = s.type({
   status: s.optional(s.enums(paymentStatuses)),
+  from: s.optional(YmdDate),
+  to: s.optional(YmdDate),
   ...pageShape,
 });
 

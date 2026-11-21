@@ -86,6 +86,39 @@ describe("today overview", () => {
     expect(body.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("returns a daily arrivals and departures series", async () => {
+    const today = new Date(Date.now() + 3 * 3600_000)
+      .toISOString()
+      .slice(0, 10);
+    const activityDate = new Date(`${today}T00:00:00Z`);
+    activityDate.setUTCDate(activityDate.getUTCDate() - 5);
+    const activityDay = activityDate.toISOString().slice(0, 10);
+    const activityStart = new Date(`${activityDay}T00:00:00+03:00`);
+    const previousDay = new Date(activityStart.getTime() - 24 * 3600_000);
+    makeBooking(
+      "T-ACTARR",
+      activityStart,
+      new Date(activityStart.getTime() + 24 * 3600_000),
+    );
+    makeBooking("T-ACTDEP", previousDay, activityStart, "checked_out");
+
+    const res = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/activity`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data).toHaveLength(14);
+    expect(
+      body.data.find((row: { date: string }) => row.date === activityDay),
+    ).toMatchObject({
+      date: activityDay,
+      arrivals: 1,
+      departures: 1,
+    });
+  });
+
   it("counts an arrival on the day", async () => {
     const now = new Date();
     const start = new Date(now);
@@ -267,6 +300,15 @@ describe("audit trail", () => {
     });
     expect(byUser.statusCode).toBe(200);
     expect(byUser.json().data.length).toBe(0);
+
+    const byActor = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/audit-logs?actor=audit-owner%40example.com`,
+      headers: { cookie },
+    });
+    expect(byActor.statusCode).toBe(200);
+    expect(byActor.json().data.length).toBeGreaterThan(0);
+    expect(byActor.json().data[0].actorEmail).toBe("audit-owner@example.com");
   });
 
   it("paginates the trail", async () => {

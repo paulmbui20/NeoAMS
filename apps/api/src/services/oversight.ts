@@ -1,14 +1,15 @@
 // src/services/oversight.ts
 // The audit trail. Read-only, filtered, paginated.
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, like, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { auditLogs } from "../db/schema";
+import { auditLogs, user } from "../db/schema";
 
 export const createOversightService = ({ db }: { db: Db }) => {
   const list = (filter: {
     entity?: string;
     entityId?: string;
     userId?: string;
+    actor?: string;
     from?: Date;
     to?: Date;
     limit: number;
@@ -18,13 +19,35 @@ export const createOversightService = ({ db }: { db: Db }) => {
     if (filter.entity) filters.push(eq(auditLogs.entity, filter.entity));
     if (filter.entityId) filters.push(eq(auditLogs.entityId, filter.entityId));
     if (filter.userId) filters.push(eq(auditLogs.userId, filter.userId));
+    const actor = filter.actor?.replace(/[%_\\]/g, "").trim();
+    if (actor) {
+      const actorFilter = or(
+        like(user.name, `%${actor}%`),
+        like(user.email, `%${actor}%`),
+        like(auditLogs.userId, `%${actor}%`),
+      );
+      if (actorFilter) filters.push(actorFilter);
+    }
     if (filter.from) filters.push(gte(auditLogs.createdAt, filter.from));
     if (filter.to) filters.push(lte(auditLogs.createdAt, filter.to));
     const where = filters.length ? and(...filters) : undefined;
 
     const rows = db
-      .select()
+      .select({
+        id: auditLogs.id,
+        userId: auditLogs.userId,
+        actorName: user.name,
+        actorEmail: user.email,
+        action: auditLogs.action,
+        entity: auditLogs.entity,
+        entityId: auditLogs.entityId,
+        oldValues: auditLogs.oldValues,
+        newValues: auditLogs.newValues,
+        ipAddress: auditLogs.ipAddress,
+        createdAt: auditLogs.createdAt,
+      })
       .from(auditLogs)
+      .leftJoin(user, eq(user.id, auditLogs.userId))
       .where(where)
       .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
       .limit(filter.limit)
@@ -40,6 +63,7 @@ export const createOversightService = ({ db }: { db: Db }) => {
       db
         .select({ c: sql<number>`count(*)` })
         .from(auditLogs)
+        .leftJoin(user, eq(user.id, auditLogs.userId))
         .where(where)
         .get()?.c ?? 0;
 

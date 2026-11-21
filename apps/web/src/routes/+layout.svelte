@@ -17,7 +17,7 @@
   import PropertyPicker from "$lib/components/shell/PropertyPicker.svelte";
   import Sidebar from "$lib/components/shell/Sidebar.svelte";
   import Toaster from "$lib/components/ui/Toaster.svelte";
-  import { Menu, Moon, Sun } from "lucide-svelte";
+  import { KeyRound, Menu, Moon, Sun } from "lucide-svelte";
 
   let { children } = $props();
 
@@ -172,7 +172,7 @@
     <!-- The content. -->
     <div class="flex min-w-0 flex-1 flex-col">
       <header
-        class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur sm:px-6"
+        class="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:gap-3 sm:px-6"
       >
         <button
           type="button"
@@ -217,9 +217,11 @@
         {#if session.user}
           <a
             href="/change-password"
-            class="rounded-md px-2 py-1.5 text-xs text-ink-muted transition-colors hover:bg-ink-100 hover:text-ink"
+            aria-label="Change password"
+            class="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-xs text-ink-muted transition-colors hover:bg-ink-100 hover:text-ink sm:h-auto sm:w-auto sm:px-2 sm:py-1.5"
           >
-            Change password
+            <KeyRound class="size-4 sm:hidden" aria-hidden="true" />
+            <span class="hidden sm:inline">Change password</span>
           </a>
         {/if}
       </header>

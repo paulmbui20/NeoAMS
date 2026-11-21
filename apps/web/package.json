@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@neoams/shared": "workspace:*",
+    "layerchart": "^2.11.0",
     "lucide-svelte": "^1.0.1"
   }
 }

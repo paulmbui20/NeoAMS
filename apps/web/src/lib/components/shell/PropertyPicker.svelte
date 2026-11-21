@@ -34,10 +34,14 @@
     <span>Every property</span>
   </div>
 {:else if properties.length === 1 && !isAdmin}
-  <div class="flex items-center gap-2">
-    <span class="text-sm font-medium text-ink">{properties[0]!.name}</span>
+  <div class="flex min-w-0 items-center gap-2">
     <span
-      class="rounded bg-ink-100 px-1.5 py-0.5 text-2xs font-medium text-ink-600"
+      class="max-w-[42vw] truncate text-sm font-medium text-ink sm:max-w-none"
+    >
+      {properties[0]!.name}
+    </span>
+    <span
+      class="hidden rounded bg-ink-100 px-1.5 py-0.5 text-2xs font-medium text-ink-600 sm:inline-flex"
     >
       {properties[0]!.role}
     </span>

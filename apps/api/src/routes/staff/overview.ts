@@ -17,6 +17,11 @@ export const staffOverviewRoutes =
       return overview.today(propertyId, new Date());
     });
 
+    app.get("/activity", { preHandler: can("booking:read") }, async (req) => {
+      const { propertyId } = parse(PropertyParams, req.params);
+      return overview.activity(propertyId, new Date());
+    });
+
     /** The audit trail. Owner-level only. */
     app.get("/audit-logs", { preHandler: can("audit:read") }, async (req) => {
       const filter = parse(AuditLogQuery, req.query);

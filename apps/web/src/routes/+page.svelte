@@ -17,6 +17,7 @@
   import Badge from "$lib/components/ui/Badge.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
+  import { BarChart } from "layerchart";
   import {
     bookingLabel,
     bookingTone,
@@ -59,7 +60,12 @@
     };
   };
 
+  type Activity = {
+    data: { date: string; arrivals: number; departures: number }[];
+  };
+
   let today = $state<Today | null>(null);
+  let activity = $state<Activity | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
 
@@ -68,18 +74,25 @@
     const propertyId = workspace.currentId;
     if (propertyId === null) {
       today = null;
+      activity = null;
       return;
     }
     loading = true;
     error = null;
     try {
-      today = await api.get<Today>(`/properties/${propertyId}/today`);
+      const [todayResult, activityResult] = await Promise.all([
+        api.get<Today>(`/properties/${propertyId}/today`),
+        api.get<Activity>(`/properties/${propertyId}/activity`),
+      ]);
+      today = todayResult;
+      activity = activityResult;
     } catch (err) {
       error =
         err instanceof ApiError
           ? err.message
           : "The day's bookings could not be loaded.";
       today = null;
+      activity = null;
     } finally {
       loading = false;
     }
@@ -163,6 +176,41 @@
       </p>
     </div>
   </div>
+
+  {#if activity}
+    <div class="mt-4">
+      <Card
+        title="Arrivals and departures"
+        description="Daily room movement over the past 14 days. Cancelled and no-show bookings are excluded."
+      >
+        <div
+          class="min-w-0"
+          role="img"
+          aria-label="Daily arrivals and departures"
+        >
+          <BarChart
+            data={activity.data}
+            x="date"
+            series={[
+              {
+                key: "arrivals",
+                label: "Arrivals",
+                color: "var(--color-blue-500)",
+              },
+              {
+                key: "departures",
+                label: "Departures",
+                color: "var(--color-emerald-500)",
+              },
+            ]}
+            seriesLayout="group"
+            height={260}
+            legend
+          />
+        </div>
+      </Card>
+    </div>
+  {/if}
 
   <div class="mt-4 grid gap-4 lg:grid-cols-2">
     <!-- Arrivals -->

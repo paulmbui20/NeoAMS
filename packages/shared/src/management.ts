@@ -323,6 +323,7 @@ export const AuditLogQuery = s.type({
   entity: s.optional(text(1, 40)),
   entityId: s.optional(text(1, 40)),
   userId: s.optional(text(1, 60)),
+  actor: s.optional(text(1, 100)),
   from: s.optional(IsoDateTime),
   to: s.optional(IsoDateTime),
   ...pageShape,
