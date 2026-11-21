@@ -157,11 +157,14 @@ transactions do not count as collected money. Payment transaction references
 are protected against reuse while the earlier transaction is not failed.
 
 Staff can print a booking-level receipt on 58 mm or 80 mm thermal paper. It
-lists the booking, stay, room, charges, payment history, paid/refunded totals,
-and balance. Its QR contains a signed, opaque booking token rather than guest
-details. The staff-only verifier checks the signature and property scope, then
-reports whether the booking is currently checked in and before checkout time.
-The QR is an operational authenticity/re-entry aid; it is not a tax invoice.
+lists the booking, stay, room, serving staff member, charges, payment history,
+paid/refunded totals, and balance. The displayed staff member is the employee
+who checked in the guest; before check-in it falls back to the employee who
+created the desk booking, and shows “Not recorded” when neither is available.
+Its QR contains a signed, opaque booking token rather than guest details. The
+staff-only verifier checks the signature and property scope, then reports
+whether the booking is currently checked in and before checkout time. The QR is
+an operational authenticity/re-entry aid; it is not a tax invoice.
 
 ### 4.6 Expenses and finance reporting
 

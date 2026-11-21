@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { Clock } from "../core/clock";
 import { NotFoundError } from "../core/errors";
 import type { Db } from "../db";
 import {
   bookings,
+  auditLogs,
   guests,
   payments,
   properties,
@@ -12,6 +13,7 @@ import {
   rooms,
   serviceBookings,
   services,
+  user,
 } from "../db/schema";
 
 const signatureFor = (
@@ -68,6 +70,27 @@ export const createReceiptService = ({
         propertyId,
         bookingId,
       );
+      const checkInStaff = db
+        .select({ name: user.name })
+        .from(auditLogs)
+        .innerJoin(user, eq(user.id, auditLogs.userId))
+        .where(
+          and(
+            eq(auditLogs.entity, "booking"),
+            eq(auditLogs.entityId, String(bookingId)),
+            eq(auditLogs.action, "booking.checkIn"),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+        .get();
+      const bookingCreator = booking.createdBy
+        ? db
+            .select({ name: user.name })
+            .from(user)
+            .where(eq(user.id, booking.createdBy))
+            .get()
+        : undefined;
+      const servedBy = checkInStaff?.name ?? bookingCreator?.name ?? null;
       const serviceLines = db
         .select({
           name: services.name,
@@ -135,6 +158,7 @@ export const createReceiptService = ({
           status: booking.status,
           guestName: `${guest.firstName} ${guest.lastName}`,
           guestPhone: guest.phone,
+          servedBy,
           roomNumber: room.roomNumber,
           roomType: roomType.name,
           rateType: booking.rateType,

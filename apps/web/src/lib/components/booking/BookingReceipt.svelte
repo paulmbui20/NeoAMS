@@ -30,6 +30,7 @@
       status: string;
       guestName: string;
       guestPhone: string;
+      servedBy: string | null;
       roomNumber: string;
       roomType: string;
       rateType: string;
@@ -171,6 +172,8 @@
         <dd>{receipt.booking.reference}</dd>
         <dt>Guest</dt>
         <dd>{receipt.booking.guestName}</dd>
+        <dt>Served by</dt>
+        <dd>{receipt.booking.servedBy ?? "Not recorded"}</dd>
         <dt>Phone</dt>
         <dd>{receipt.booking.guestPhone}</dd>
         <dt>Room</dt>

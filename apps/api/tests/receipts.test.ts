@@ -13,17 +13,19 @@ describe("booking receipts", () => {
   let propertyId: number;
   let otherPropertyId: number;
   let cookie: string;
+  let checkInCookie: string;
   let bookingId: number;
 
   const get = (url: string) =>
     ctx.app.inject({ method: "GET", url, headers: { cookie } });
-  const post = (url: string, payload: unknown) =>
+  const postAs = (url: string, payload: unknown, sessionCookie: string) =>
     ctx.app.inject({
       method: "POST",
       url,
-      headers: { cookie, "content-type": "application/json" },
+      headers: { cookie: sessionCookie, "content-type": "application/json" },
       payload: JSON.stringify(payload),
     });
+  const post = (url: string, payload: unknown) => postAs(url, payload, cookie);
 
   beforeAll(async () => {
     ctx = createTestCtx();
@@ -31,10 +33,18 @@ describe("booking receipts", () => {
     otherPropertyId = seedProperty(ctx, "Other Receipt Lodge").property.id;
     const owner = await createUser(ctx, {
       email: "receipt-owner@example.com",
+      name: "Booking Desk",
     });
     assignStaff(ctx, propertyId, owner.id, "owner");
     assignStaff(ctx, otherPropertyId, owner.id, "owner");
     cookie = await signIn(ctx, "receipt-owner@example.com");
+
+    const checkInStaff = await createUser(ctx, {
+      email: "receipt-checkin@example.com",
+      name: "Front Desk",
+    });
+    assignStaff(ctx, propertyId, checkInStaff.id, "owner");
+    checkInCookie = await signIn(ctx, "receipt-checkin@example.com");
 
     const bookingResponse = await post(
       `/api/v1/properties/${propertyId}/bookings`,
@@ -83,6 +93,7 @@ describe("booking receipts", () => {
       booking: {
         reference: expect.stringMatching(/^BK-/),
         guestName: "Rita Guest",
+        servedBy: "Booking Desk",
         roomNumber: "101",
       },
       roomChargesCents: 200_000,
@@ -113,11 +124,17 @@ describe("booking receipts", () => {
       booking: { status: "confirmed", guestName: "Rita Guest" },
     });
 
-    const checkIn = await post(
+    const checkIn = await postAs(
       `/api/v1/properties/${propertyId}/bookings/${bookingId}/check-in`,
       {},
+      checkInCookie,
     );
     expect(checkIn.statusCode).toBe(200);
+
+    const checkedInReceipt = await get(
+      `/api/v1/properties/${propertyId}/bookings/${bookingId}/receipt`,
+    );
+    expect(checkedInReceipt.json().booking.servedBy).toBe("Front Desk");
 
     const afterCheckIn = await post(url, { token: verificationToken });
     expect(afterCheckIn.statusCode).toBe(200);
