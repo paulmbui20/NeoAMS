@@ -462,7 +462,7 @@
                     </dt>
                     <dd class="min-w-0 text-xs text-ink">
                       <pre
-                        class="whitespace-pre-wrap break-words font-sans">{formatAuditValue(
+                        class="whitespace-pre-wrap wrap-break-word font-sans">{formatAuditValue(
                           field.value,
                         )}</pre>
                     </dd>
@@ -489,7 +489,7 @@
                     </dt>
                     <dd class="min-w-0 text-xs text-ink">
                       <pre
-                        class="whitespace-pre-wrap break-words font-sans">{formatAuditValue(
+                        class="whitespace-pre-wrap wrap-break-word font-sans">{formatAuditValue(
                           field.value,
                         )}</pre>
                     </dd>

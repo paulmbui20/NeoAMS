@@ -24,6 +24,7 @@ import { staffGuestRoutes } from "./routes/staff/guests";
 import { staffImageRoutes } from "./routes/staff/images";
 import { staffOverviewRoutes } from "./routes/staff/overview";
 import { staffPropertyRoutes } from "./routes/staff/property";
+import { staffReceiptRoutes } from "./routes/staff/receipts";
 
 /** Builds the app without listening, so tests can use app.inject(). */
 export function buildApp(c: Container) {
@@ -133,6 +134,10 @@ export function buildApp(c: Container) {
         { name: "Staff Catalog", description: "Rooms, room types & services" },
         { name: "Staff Finance", description: "Expenses & reports" },
         { name: "Staff Overview", description: "Today view & audit trail" },
+        {
+          name: "Staff Receipts",
+          description: "Booking receipts & verification",
+        },
         { name: "Uploads", description: "Image upload and delivery" },
       ],
     },
@@ -161,6 +166,7 @@ export function buildApp(c: Container) {
     staffFinanceRoutes,
     staffOverviewRoutes,
     staffImageRoutes,
+    staffReceiptRoutes,
   ]) {
     app.register(routes(deps), { prefix: "/api/v1/properties/:propertyId" });
   }

@@ -21,6 +21,8 @@ A high-performance property management and booking engine for Bed & Breakfasts (
   - Multi-method payments (M-Pesa Till / Paybill, card, cash, bank transfer) and payment verification.
   - Payment proof uploads for manual / semi-automated reconciliation.
   - Standardized monetary values tracked strictly in minor units (`_cents`).
+- **Booking Receipts**:
+  - 58 mm and 80 mm thermal-print layouts with signed QR receipt verification for staff.
 - **Desk & Guest Management**:
   - Safe guest identity deduplication and profile retrieval.
   - Transaction-safe `findOrCreateOne` guest workflows.
@@ -138,6 +140,7 @@ the session cookie needs no special handling.
 | `/change-password` | Changing one's own password; everybody with a temporary one lands here.   |
 | `/`                | Today: arrivals, departures, the people in house, and the rooms to clean. |
 | `/bookings`        | The bookings of the property, searchable by reference, name or phone.     |
+| `/receipts/verify` | Staff receipt scanner and booking re-entry verification.                  |
 | `/guests`          | The guests, with the stays each of them has made.                         |
 | `/rooms`           | The inventory and the state of every room; housekeeping changes it here.  |
 | `/finance`         | Revenue, expenses, the payments waiting to be checked.                    |
@@ -194,6 +197,8 @@ http://localhost:3000/reference
 | `/api/v1/properties/:propertyId/guests`                   | `GET`, `POST`  | Search guests or find/create guest record                                           | Staff (`guest:read` / `guest:write`)     |
 | `/api/v1/properties/:propertyId/bookings`                 | `GET`, `POST`  | List property bookings or create desk reservation                                   | Staff (`booking:read` / `booking:write`) |
 | `/api/v1/properties/:propertyId/bookings/:id`             | `GET`, `PATCH` | Detailed booking view, or an edit                                                   | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/bookings/:id/receipt`     | `GET`          | Prepare a thermal booking receipt and signed verification token                     | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/receipts/verify`          | `POST`         | Verify a receipt and whether its booking is currently checked in                    | Staff (`booking:read`)                   |
 | `/api/v1/properties/:propertyId/bookings/:id/:transition` | `POST`         | Execute status transition (`confirm`, `check-in`, `check-out`, `no-show`, `cancel`) | Staff (`booking:write`)                  |
 | `/api/v1/properties/:propertyId/bookings/:id/payments`    | `POST`         | Record payment, deposit, or refund                                                  | Staff (`payment:write`)                  |
 | `/api/v1/properties/:propertyId/expenses`                 | `GET`, `POST`  | Record and list the expenses of the property                                        | Staff (`expense:manage`)                 |

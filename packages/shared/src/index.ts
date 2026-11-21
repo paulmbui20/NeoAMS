@@ -4,6 +4,7 @@ export * from "./common";
 export * from "./booking";
 export * from "./guest";
 export * from "./billing";
+export * from "./receipt";
 export * from "./stay";
 export * from "./errors";
 export * from "./management";

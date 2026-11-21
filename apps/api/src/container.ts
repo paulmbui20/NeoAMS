@@ -16,6 +16,7 @@ import { createGuestService } from "./services/guest";
 import { createOverviewService } from "./services/overview";
 import { createOversightService } from "./services/oversight";
 import { createPropertyService } from "./services/property";
+import { createReceiptService } from "./services/receipt";
 import { createUsersService } from "./services/users";
 
 export function createContainer(
@@ -30,6 +31,11 @@ export function createContainer(
   const users = createUsersService({ db, auth });
   const admin = createAdminService({ db, users });
   const property = createPropertyService({ db, users });
+  const receipt = createReceiptService({
+    db,
+    clock,
+    secret: env.BETTER_AUTH_SECRET,
+  });
   const catalog = createCatalogService({ db });
   const finance = createFinanceService({ db });
   const overview = createOverviewService({ db });
@@ -67,6 +73,7 @@ export function createContainer(
       overview,
       oversight,
       property,
+      receipt,
       users,
     },
   };

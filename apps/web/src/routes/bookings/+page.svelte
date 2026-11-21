@@ -12,6 +12,7 @@
   import { api, ApiError } from "$lib/api/client";
   import { session } from "$lib/api/session.svelte";
   import { workspace } from "$lib/api/workspace.svelte";
+  import BookingReceipt from "$lib/components/booking/BookingReceipt.svelte";
   import PageHeader from "$lib/components/shell/PageHeader.svelte";
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
@@ -43,6 +44,7 @@
     UserPlus,
     Calendar,
     BedDouble,
+    Receipt,
     RotateCcw,
   } from "lucide-svelte";
 
@@ -198,6 +200,7 @@
     transactionReferenceCode: "",
   });
   let paymentBusy = $state(false);
+  let receiptBookingId = $state<number | null>(null);
 
   async function load() {
     const propertyId = workspace.currentId;
@@ -771,6 +774,15 @@
                 </td>
                 <td class="px-4 py-3 text-right">
                   <div class="flex justify-end items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onclick={() => (receiptBookingId = booking.id)}
+                      title="Print booking receipt"
+                      aria-label={`Print receipt for ${booking.reference}`}
+                    >
+                      <Receipt class="size-3.5" />
+                    </Button>
                     {#if booking.balanceCents > 0}
                       <Button
                         size="sm"
@@ -1269,6 +1281,13 @@
     </div>
   {/snippet}
 </Modal>
+
+{#if receiptBookingId !== null}
+  <BookingReceipt
+    bookingId={receiptBookingId}
+    onclose={() => (receiptBookingId = null)}
+  />
+{/if}
 
 <!-- Edit Booking Modal -->
 <Modal

@@ -18,6 +18,7 @@
     BadgeCheck,
     Settings,
     ScrollText,
+    ScanLine,
   } from "lucide-svelte";
 
   type Props = {
@@ -42,6 +43,12 @@
       href: "/bookings",
       label: "Bookings",
       icon: CalendarDays,
+      requires: "booking:read",
+    },
+    {
+      href: "/receipts/verify",
+      label: "Verify receipt",
+      icon: ScanLine,
       requires: "booking:read",
     },
     { href: "/guests", label: "Guests", icon: Users, requires: "guest:read" },
