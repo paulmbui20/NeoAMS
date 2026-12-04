@@ -3,8 +3,8 @@
 // S3 can replace local disk later without touching the routes.
 import type { FastifyPluginAsync } from "fastify";
 import * as s from "superstruct";
-import { parse } from "@neoams/shared";
-import { ConflictError, ValidationError } from "../core/errors";
+import { parse, PropertyParams } from "@neoams/shared";
+import { ValidationError } from "../core/errors";
 import { assertAllowedImage } from "../core/uploads";
 import type { RouteDeps } from "../http/types";
 
@@ -14,7 +14,7 @@ const SAFE_NAME = /^[a-f0-9-]+\.(jpg|png|webp)$/;
 export const uploadRoutes =
   ({
     services: { catalog, storage },
-    guards,
+    guards: { can },
     env,
   }: RouteDeps): FastifyPluginAsync =>
   async (app) => {
@@ -23,9 +23,10 @@ export const uploadRoutes =
      * The type is decided by the bytes, never by the client's headers.
      */
     app.post(
-      "/uploads",
-      { preHandler: guards.requireUser },
+      "/properties/:propertyId/uploads",
+      { preHandler: can("catalog:manage") },
       async (req, reply) => {
+        const { propertyId } = parse(PropertyParams, req.params);
         const file = await req.file();
         if (!file) {
           throw new ValidationError(
@@ -59,24 +60,26 @@ export const uploadRoutes =
         }
         const image = assertAllowedImage(buffer);
         const saved = await storage.save(buffer, image);
+        try {
+          catalog.recordPropertyUpload(propertyId, saved.filename);
+        } catch (error) {
+          await storage.delete(saved.filename);
+          throw error;
+        }
         return reply.code(201).send(saved);
       },
     );
 
     app.delete(
-      "/uploads/:filename",
-      { preHandler: guards.requireUser },
+      "/properties/:propertyId/uploads/:filename",
+      { preHandler: can("catalog:manage") },
       async (req, reply) => {
+        const { propertyId } = parse(PropertyParams, req.params);
         const { filename } = parse(
-          s.object({ filename: s.pattern(s.string(), SAFE_NAME) }),
+          s.type({ filename: s.pattern(s.string(), SAFE_NAME) }),
           req.params,
         );
-        if (catalog.isImageReferenced(`/uploads/${filename}`)) {
-          throw new ConflictError(
-            "IMAGE_IN_USE",
-            "This image is attached to a property or room type",
-          );
-        }
+        catalog.deletePropertyUpload(propertyId, filename);
         await storage.delete(filename);
         return reply.code(204).send();
       },

@@ -76,8 +76,9 @@ export const staffCatalogRoutes =
         const { propertyId, id } = parse(IdParams, req.params);
         const result = catalog.deleteRoomType(propertyId, id);
         for (const imageUrl of result.imageUrls) {
-          if (!catalog.isImageReferenced(imageUrl)) {
-            await storage.delete(imageUrl.replace("/uploads/", ""));
+          const filename = imageUrl.replace("/uploads/", "");
+          if (catalog.cleanupUnusedImageUpload(filename)) {
+            await storage.delete(filename);
           }
         }
         return { deleted: true, roomType: result.roomType };

@@ -8,6 +8,8 @@ import {
   bookings,
   propertyAmenities,
   propertyImages,
+  propertyUploads,
+  properties,
   roomTypeAmenities,
   roomTypeImages,
   roomTypes,
@@ -508,12 +510,58 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .orderBy(desc(propertyImages.isPrimary), propertyImages.id)
       .all();
 
+  const imageFilename = (imageUrl: string) => {
+    const match = /^\/uploads\/([a-f0-9-]+\.(?:jpg|png|webp))$/.exec(imageUrl);
+    if (!match?.[1]) throw new NotFoundError("Image upload");
+    return match[1];
+  };
+
+  const recordPropertyUpload = (propertyId: number, filename: string) => {
+    const property = db
+      .select({ id: properties.id })
+      .from(properties)
+      .where(eq(properties.id, propertyId))
+      .get();
+    if (!property) throw new NotFoundError("Property");
+    return db
+      .insert(propertyUploads)
+      .values({ propertyId, filename })
+      .returning()
+      .get();
+  };
+
+  const ownsPropertyUpload = (propertyId: number, filename: string) =>
+    Boolean(
+      db
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+          ),
+        )
+        .get(),
+    );
+
   /** Only one image may be primary, so setting a new one clears the old. */
   const addPropertyImage = (
     propertyId: number,
     input: { imageUrl: string; altText?: string; isPrimary?: boolean },
   ) =>
     db.transaction((tx) => {
+      const filename = imageFilename(input.imageUrl);
+      const upload = tx
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+          ),
+        )
+        .get();
+      if (!upload) throw new NotFoundError("Image upload");
       if (input.isPrimary) {
         tx.update(propertyImages)
           .set({ isPrimary: false })
@@ -592,10 +640,23 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .all();
 
   const addRoomTypeImage = (
+    propertyId: number,
     roomTypeId: number,
     input: { imageUrl: string; altText?: string; isPrimary?: boolean },
   ) =>
     db.transaction((tx) => {
+      const filename = imageFilename(input.imageUrl);
+      const upload = tx
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+          ),
+        )
+        .get();
+      if (!upload) throw new NotFoundError("Image upload");
       if (input.isPrimary) {
         tx.update(roomTypeImages)
           .set({ isPrimary: false })
@@ -679,6 +740,29 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         .get(),
     );
 
+  const deletePropertyUpload = (propertyId: number, filename: string) => {
+    if (!ownsPropertyUpload(propertyId, filename)) {
+      throw new NotFoundError("Image upload");
+    }
+    if (isImageReferenced(`/uploads/${filename}`)) {
+      throw new ConflictError(
+        "IMAGE_IN_USE",
+        "This image is attached to a property or room type",
+      );
+    }
+    db.delete(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .run();
+  };
+
+  const cleanupUnusedImageUpload = (filename: string) => {
+    if (isImageReferenced(`/uploads/${filename}`)) return false;
+    db.delete(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .run();
+    return true;
+  };
+
   return {
     listRoomTypes,
     getRoomType,
@@ -706,6 +790,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     updateService,
     archiveService,
     listPropertyImages,
+    recordPropertyUpload,
+    deletePropertyUpload,
+    cleanupUnusedImageUpload,
     addPropertyImage,
     updatePropertyImage,
     deletePropertyImage,

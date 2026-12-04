@@ -80,6 +80,25 @@ export const propertyImages = sqliteTable(
   ],
 );
 
+export const propertyUploads = sqliteTable(
+  "property_uploads",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("property_uploads_property_filename_uq").on(
+      t.propertyId,
+      t.filename,
+    ),
+    index("property_uploads_filename_idx").on(t.filename),
+  ],
+);
+
 export const amenities = sqliteTable(
   "amenities",
   {

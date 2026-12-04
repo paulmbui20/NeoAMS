@@ -44,6 +44,14 @@ describe("property tenancy data migration", () => {
        VALUES (1, 1, '101'), (2, 2, '101')`,
     ).run();
     db.query(
+      `INSERT INTO property_images (property_id, image_url)
+       VALUES (1, '/uploads/legacy-shared.png')`,
+    ).run();
+    db.query(
+      `INSERT INTO room_type_images (room_type_id, image_url)
+       VALUES (2, '/uploads/legacy-shared.png')`,
+    ).run();
+    db.query(
       `INSERT INTO guests (first_name, last_name, phone, id_type, id_number)
        VALUES ('Shared', 'Guest', '+254700000001', 'national_id', 'ID-1')`,
     ).run();
@@ -90,6 +98,7 @@ describe("property tenancy data migration", () => {
       throw error;
     }
     db.run("PRAGMA foreign_keys = ON");
+    runMigration(db, join(migrationsDir, directories[2]!, "migration.sql"));
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
@@ -172,5 +181,20 @@ describe("property tenancy data migration", () => {
       .get() as { property_id: number | null };
     expect(row.property_id).toBe(1);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("backfills existing image ownership for property and room-type images", () => {
+    const rows = db
+      .query(
+        `SELECT property_id, filename
+         FROM property_uploads
+         WHERE filename = 'legacy-shared.png'
+         ORDER BY property_id`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    expect(rows).toEqual([
+      { property_id: 1, filename: "legacy-shared.png" },
+      { property_id: 2, filename: "legacy-shared.png" },
+    ]);
   });
 });
