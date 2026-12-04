@@ -1,0 +1,381 @@
+<!--
+  src/routes/finance/payment-methods/+page.svelte
+  Configure property payment methods shown to guests and staff.
+-->
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import { api, ApiError } from "$lib/api/client";
+  import { session } from "$lib/api/session.svelte";
+  import { workspace } from "$lib/api/workspace.svelte";
+  import PageHeader from "$lib/components/shell/PageHeader.svelte";
+  import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
+  import Badge from "$lib/components/ui/Badge.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import Card from "$lib/components/ui/Card.svelte";
+  import Empty from "$lib/components/ui/Empty.svelte";
+  import Field from "$lib/components/ui/Field.svelte";
+  import Input from "$lib/components/ui/Input.svelte";
+  import { toast } from "$lib/components/ui/toast.svelte";
+  import { Pencil, Plus, Trash2 } from "lucide-svelte";
+
+  type PaymentOption = {
+    id: number;
+    kind: string;
+    label: string;
+    accountNumber: string | null;
+    accountName: string | null;
+    instructions: string | null;
+    sortOrder: number;
+    isActive: boolean;
+  };
+
+  let paymentOptions = $state<PaymentOption[]>([]);
+  let loading = $state(false);
+  let error = $state<string | null>(null);
+
+  let editorOpen = $state(false);
+  let editingPaymentOptionId = $state<number | null>(null);
+  let paymentOptionForm = $state({
+    kind: "mpesa_till",
+    label: "",
+    accountNumber: "",
+    accountName: "",
+    instructions: "",
+    sortOrder: 0,
+    isActive: true,
+  });
+  let paymentOptionBusy = $state(false);
+
+  const canManagePaymentOptions = $derived(
+    session.isAdmin || workspace.current?.role === "owner",
+  );
+
+  async function loadPaymentOptions() {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) {
+      paymentOptions = [];
+      return;
+    }
+    loading = true;
+    error = null;
+    try {
+      const result = await api.get<{ data: PaymentOption[] }>(
+        `/properties/${propertyId}/payment-options`,
+      );
+      paymentOptions = result.data;
+    } catch (err) {
+      error =
+        err instanceof ApiError
+          ? err.message
+          : "Could not load payment options.";
+      toast.error("Could not load payment options", error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function openPaymentOption(option?: PaymentOption) {
+    editingPaymentOptionId = option?.id ?? null;
+    editorOpen = true;
+    paymentOptionForm = option
+      ? {
+          kind: option.kind,
+          label: option.label,
+          accountNumber: option.accountNumber ?? "",
+          accountName: option.accountName ?? "",
+          instructions: option.instructions ?? "",
+          sortOrder: option.sortOrder,
+          isActive: option.isActive,
+        }
+      : {
+          kind: "mpesa_till",
+          label: "",
+          accountNumber: "",
+          accountName: "",
+          instructions: "",
+          sortOrder: 0,
+          isActive: true,
+        };
+  }
+
+  function closeEditor() {
+    editingPaymentOptionId = null;
+    editorOpen = false;
+  }
+
+  async function submitPaymentOption() {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    if (!paymentOptionForm.label.trim()) {
+      toast.error("Payment option label is required.");
+      return;
+    }
+    if (
+      !Number.isInteger(paymentOptionForm.sortOrder) ||
+      paymentOptionForm.sortOrder < 0 ||
+      paymentOptionForm.sortOrder > 1000
+    ) {
+      toast.error("Sort order must be a whole number between 0 and 1000.");
+      return;
+    }
+
+    paymentOptionBusy = true;
+    try {
+      const payload = {
+        ...paymentOptionForm,
+        label: paymentOptionForm.label.trim(),
+        accountNumber:
+          paymentOptionForm.accountNumber.trim() ||
+          (editingPaymentOptionId !== null ? null : undefined),
+        accountName:
+          paymentOptionForm.accountName.trim() ||
+          (editingPaymentOptionId !== null ? null : undefined),
+        instructions:
+          paymentOptionForm.instructions.trim() ||
+          (editingPaymentOptionId !== null ? null : undefined),
+      };
+      if (editingPaymentOptionId !== null) {
+        await api.patch(
+          `/properties/${propertyId}/payment-options/${editingPaymentOptionId}`,
+          payload,
+        );
+        toast.success("Payment option updated");
+      } else {
+        await api.post(`/properties/${propertyId}/payment-options`, payload);
+        toast.success("Payment option created");
+      }
+      closeEditor();
+      await loadPaymentOptions();
+    } catch (err) {
+      toast.error(
+        "Could not save payment option",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      paymentOptionBusy = false;
+    }
+  }
+
+  async function archivePaymentOption(option: PaymentOption) {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    try {
+      await api.delete(
+        `/properties/${propertyId}/payment-options/${option.id}`,
+      );
+      toast.success("Payment option archived", option.label);
+      await loadPaymentOptions();
+    } catch (err) {
+      toast.error(
+        "Could not archive payment option",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    }
+  }
+
+  onMount(async () => {
+    if (!session.loading && !session.isSignedIn) {
+      await goto("/login", { replaceState: true });
+      return;
+    }
+    await workspace.load();
+  });
+
+  $effect(() => {
+    const id = workspace.currentId;
+    if (id !== null && session.isSignedIn) void loadPaymentOptions();
+  });
+</script>
+
+<PageHeader
+  title="Payment Methods"
+  description="Configure M-Pesa, bank transfer, and other payment options for this property."
+>
+  {#snippet actions()}
+    {#if workspace.currentId && canManagePaymentOptions && !editorOpen}
+      <Button onclick={() => openPaymentOption()}>
+        <Plus class="mr-1.5 size-4" />
+        Add payment method
+      </Button>
+    {/if}
+  {/snippet}
+</PageHeader>
+
+{#if !workspace.ready}
+  <div class="panel p-6 text-center text-sm text-ink-muted">Loading…</div>
+{:else if !workspace.currentId}
+  <PropertyRequired />
+{:else if !canManagePaymentOptions}
+  <Card>
+    <Empty
+      title="Owner access required"
+      description="Only property owners and administrators can manage payment methods."
+    />
+  </Card>
+{:else}
+  <div class="space-y-4">
+    {#if editorOpen}
+      <Card
+        title={editingPaymentOptionId === null
+          ? "Add payment method"
+          : "Edit payment method"}
+      >
+        <form
+          class="grid gap-3 sm:grid-cols-2"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void submitPaymentOption();
+          }}
+        >
+          <Field label="Method" required>
+            {#snippet children({ id, describedBy })}
+              <select
+                {id}
+                aria-describedby={describedBy}
+                class="input w-full"
+                bind:value={paymentOptionForm.kind}
+              >
+                <option value="mpesa_till">M-Pesa Till</option>
+                <option value="mpesa_paybill">M-Pesa Paybill</option>
+                <option value="mpesa_send_money">M-Pesa Send Money</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="other">Other</option>
+              </select>
+            {/snippet}
+          </Field>
+          <Field label="Display Label" required>
+            {#snippet children({ id, describedBy })}
+              <Input {id} {describedBy} bind:value={paymentOptionForm.label} />
+            {/snippet}
+          </Field>
+          <Field label="Account / Till Number">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                bind:value={paymentOptionForm.accountNumber}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Account Name">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                bind:value={paymentOptionForm.accountName}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Instructions">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                bind:value={paymentOptionForm.instructions}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Sort Order">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                type="number"
+                min="0"
+                max="1000"
+                bind:value={paymentOptionForm.sortOrder}
+              />
+            {/snippet}
+          </Field>
+          <label class="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" bind:checked={paymentOptionForm.isActive} />
+            Available to guests
+          </label>
+
+          <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              onclick={closeEditor}
+              disabled={paymentOptionBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              loading={paymentOptionBusy}
+              disabled={paymentOptionBusy}
+            >
+              {editingPaymentOptionId === null
+                ? "Create Method"
+                : "Save Changes"}
+            </Button>
+          </div>
+        </form>
+      </Card>
+    {/if}
+
+    {#if error}
+      <div class="panel p-6 text-sm text-error">{error}</div>
+    {:else if loading && paymentOptions.length === 0}
+      <div class="panel p-6 text-center text-sm text-ink-muted">
+        Loading payment methods…
+      </div>
+    {:else if paymentOptions.length === 0}
+      <Card>
+        <Empty
+          title="No payment methods configured"
+          description="Add a payment method so guests and staff know how to settle bookings."
+        />
+      </Card>
+    {:else}
+      <Card padded={false}>
+        <div class="divide-y divide-line">
+          {#each paymentOptions as option (option.id)}
+            <div
+              class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-muted transition-colors"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <p class="truncate text-sm font-medium text-ink">
+                    {option.label}
+                  </p>
+                  <Badge tone={option.isActive ? "success" : "neutral"}>
+                    {option.isActive ? "Active" : "Archived"}
+                  </Badge>
+                </div>
+                <p class="truncate text-xs text-ink-muted">
+                  {option.kind.replace(/_/g, " ")}
+                  {#if option.accountNumber}
+                    · {option.accountNumber}{/if}
+                  {#if option.accountName}
+                    · {option.accountName}{/if}
+                </p>
+              </div>
+              <div class="flex shrink-0 gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => openPaymentOption(option)}
+                >
+                  <Pencil class="size-3.5" />
+                  <span class="sr-only">Edit {option.label}</span>
+                </Button>
+                {#if option.isActive}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Archive ${option.label}`}
+                    onclick={() => archivePaymentOption(option)}
+                  >
+                    <Trash2 class="size-3.5 text-error" />
+                  </Button>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      </Card>
+    {/if}
+  </div>
+{/if}

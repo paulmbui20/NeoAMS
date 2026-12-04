@@ -14,8 +14,8 @@ services:
       DB_FILE_NAME: /data/neoams.sqlite
       UPLOAD_DIR: /data/uploads
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-secret-change-in-production}
-      BETTER_AUTH_URL: https://neoams.test
-      FRONTEND_URL: https://neoams.test
+      BETTER_AUTH_URL: https://neoams.local
+      FRONTEND_URL: https://neoams.local
       PORT: "3000"
       TRUST_PROXY: "true"
       SETUP_TOKEN: ${SETUP_TOKEN:-}
@@ -94,24 +94,7 @@ services:
       web:
         condition: service_healthy
     command:
-      - "--global.checkNewVersion=true"
-      - "--global.sendAnonymousUsage=false"
-      - "--entrypoints.web.address=:80"
-      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
-      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
-      - "--entrypoints.web.http.redirections.entrypoint.permanent=true"
-      - "--entrypoints.websecure.address=:443"
-      - "--entrypoints.websecure.http.tls=true"
-      - "--providers.file.filename=/etc/traefik/traefik-dynamic-local.yml"
-      - "--providers.file.watch=true"
-      - "--api.dashboard=true"
-      - "--api.debug=true"
-      - "--api.insecure=true"
-      - "--log.level=DEBUG"
-      - "--log.format=json"
-      - "--accesslog=true"
-      - "--accesslog.format=json"
-      - "--accesslog.filepath=/var/log/traefik/access.log"
+      - "--configFile=/etc/traefik/traefik-local.yml"
     ports:
       - "80:80"
       - "443:443"
@@ -124,7 +107,7 @@ services:
       - traefik-logs:/var/log/traefik
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.traefik.rule=Host(`traefik.neoams.test`)"
+      - "traefik.http.routers.traefik.rule=Host(`traefik.neoams.local`)"
       - "traefik.http.routers.traefik.service=api@internal"
       - "traefik.http.routers.traefik.entrypoints=websecure"
 

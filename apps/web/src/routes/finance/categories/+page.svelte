@@ -1,0 +1,277 @@
+<!--
+  src/routes/finance/categories/+page.svelte
+  Manage expense categories for the property.
+-->
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import { api, ApiError } from "$lib/api/client";
+  import { session } from "$lib/api/session.svelte";
+  import { workspace } from "$lib/api/workspace.svelte";
+  import PageHeader from "$lib/components/shell/PageHeader.svelte";
+  import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import Card from "$lib/components/ui/Card.svelte";
+  import Empty from "$lib/components/ui/Empty.svelte";
+  import Field from "$lib/components/ui/Field.svelte";
+  import Input from "$lib/components/ui/Input.svelte";
+  import { toast } from "$lib/components/ui/toast.svelte";
+  import { Pencil, Plus, Trash2 } from "lucide-svelte";
+
+  type ExpenseCategory = {
+    id: number;
+    name: string;
+    description: string | null;
+  };
+
+  let expenseCategories = $state<ExpenseCategory[]>([]);
+  let loading = $state(false);
+  let error = $state<string | null>(null);
+
+  let editorOpen = $state(false);
+  let editingCategoryId = $state<number | null>(null);
+  let categoryForm = $state({ name: "", description: "" });
+  let categoryBusy = $state(false);
+
+  async function loadCategories() {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) {
+      expenseCategories = [];
+      return;
+    }
+    loading = true;
+    error = null;
+    try {
+      const result = await api.get<{ data: ExpenseCategory[] }>(
+        `/properties/${propertyId}/expense-categories`,
+      );
+      expenseCategories = result.data;
+    } catch (err) {
+      error =
+        err instanceof ApiError
+          ? err.message
+          : "Could not load expense categories.";
+      toast.error("Could not load expense categories", error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function newCategory() {
+    editingCategoryId = null;
+    categoryForm = { name: "", description: "" };
+    editorOpen = true;
+  }
+
+  function editCategory(category: ExpenseCategory) {
+    editingCategoryId = category.id;
+    categoryForm = {
+      name: category.name,
+      description: category.description ?? "",
+    };
+    editorOpen = true;
+  }
+
+  function closeEditor() {
+    editorOpen = false;
+    editingCategoryId = null;
+    categoryForm = { name: "", description: "" };
+  }
+
+  async function submitCategory() {
+    if (!categoryForm.name.trim()) {
+      toast.error("Category name is required.");
+      return;
+    }
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+
+    categoryBusy = true;
+    try {
+      const payload = {
+        name: categoryForm.name.trim(),
+        description:
+          categoryForm.description.trim() ||
+          (editingCategoryId !== null ? null : undefined),
+      };
+      if (editingCategoryId !== null) {
+        await api.patch(
+          `/properties/${propertyId}/expense-categories/${editingCategoryId}`,
+          payload,
+        );
+        toast.success("Category updated", categoryForm.name);
+      } else {
+        await api.post(`/properties/${propertyId}/expense-categories`, payload);
+        toast.success("Category created", categoryForm.name);
+      }
+      closeEditor();
+      await loadCategories();
+    } catch (err) {
+      toast.error(
+        "Could not save category",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      categoryBusy = false;
+    }
+  }
+
+  async function deleteExpenseCategory(category: ExpenseCategory) {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    if (!window.confirm(`Delete expense category "${category.name}"?`)) return;
+    try {
+      await api.delete(
+        `/properties/${propertyId}/expense-categories/${category.id}`,
+      );
+      toast.success("Category deleted", category.name);
+      if (editingCategoryId === category.id) closeEditor();
+      await loadCategories();
+    } catch (err) {
+      toast.error(
+        "Could not delete category",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    }
+  }
+
+  onMount(async () => {
+    if (!session.loading && !session.isSignedIn) {
+      await goto("/login", { replaceState: true });
+      return;
+    }
+    await workspace.load();
+  });
+
+  $effect(() => {
+    const id = workspace.currentId;
+    if (id !== null && session.isSignedIn) void loadCategories();
+  });
+</script>
+
+<PageHeader
+  title="Expense Categories"
+  description="Organize operational costs into clear reporting categories."
+>
+  {#snippet actions()}
+    {#if workspace.currentId && !editorOpen}
+      <Button onclick={newCategory}>
+        <Plus class="size-4 mr-1.5" />
+        New Category
+      </Button>
+    {/if}
+  {/snippet}
+</PageHeader>
+
+{#if !workspace.ready}
+  <div class="panel p-6 text-center text-sm text-ink-muted">Loading…</div>
+{:else if !workspace.currentId}
+  <PropertyRequired />
+{:else}
+  <div class="space-y-4">
+    {#if editorOpen}
+      <Card
+        title={editingCategoryId !== null ? "Edit Category" : "New Category"}
+      >
+        <form
+          class="space-y-3"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void submitCategory();
+          }}
+        >
+          <div class="grid gap-3 sm:grid-cols-2">
+            <Field label="Category Name" required>
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={categoryForm.name}
+                  placeholder="e.g. Utilities, Maintenance, Salaries"
+                />
+              {/snippet}
+            </Field>
+            <Field label="Description">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={categoryForm.description}
+                  placeholder="Optional details…"
+                />
+              {/snippet}
+            </Field>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              onclick={closeEditor}
+              disabled={categoryBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              loading={categoryBusy}
+              disabled={categoryBusy}
+            >
+              {editingCategoryId !== null ? "Save Category" : "Create Category"}
+            </Button>
+          </div>
+        </form>
+      </Card>
+    {/if}
+
+    {#if error}
+      <div class="panel p-6 text-sm text-error">{error}</div>
+    {:else if loading && expenseCategories.length === 0}
+      <div class="panel p-6 text-center text-sm text-ink-muted">
+        Loading categories…
+      </div>
+    {:else if expenseCategories.length === 0}
+      <Card>
+        <Empty
+          title="No expense categories yet"
+          description="Create categories to classify property expenses."
+        />
+      </Card>
+    {:else}
+      <Card padded={false}>
+        <div class="divide-y divide-line">
+          {#each expenseCategories as cat (cat.id)}
+            <div
+              class="flex items-center justify-between gap-4 px-4 py-3 hover:bg-surface-muted transition-colors"
+            >
+              <div class="min-w-0">
+                <p class="font-medium text-ink">{cat.name}</p>
+                {#if cat.description}
+                  <p class="mt-0.5 text-xs text-ink-muted">
+                    {cat.description}
+                  </p>
+                {/if}
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => editCategory(cat)}
+                  aria-label={`Edit ${cat.name}`}
+                >
+                  <Pencil class="size-3.5" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onclick={() => deleteExpenseCategory(cat)}
+                  aria-label={`Delete ${cat.name}`}
+                >
+                  <Trash2 class="size-3.5 text-error" />
+                </Button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </Card>
+    {/if}
+  </div>
+{/if}

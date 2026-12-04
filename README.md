@@ -71,8 +71,9 @@ apps/
 └── packages/
     └── shared/             # enums, permissions, validators, pricing, errors
 deploy/
-├── Caddyfile               # the production reverse proxy
-└── Caddyfile.local         # the same, with a self-signed certificate
+├── traefik.json            # production routes
+├── traefik-local.yml       # local Traefik configuration
+├── traefik-dynamic-local.yml # local routes and mkcert certificate
 scripts/
 ├── backup.sh               # a consistent copy of the database and the images
 └── restore.sh              # puts a backup back

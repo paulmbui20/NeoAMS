@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import "dotenv/config";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import adapter from "@sveltejs/adapter-node";
@@ -15,6 +16,9 @@ import { defineConfig } from "vite";
  * production.
  */
 const API_URL = process.env.API_URL ?? "http://localhost:3000";
+const ALLOWED_HOSTS = process.env.ALLOWED_HOSTS
+  ? JSON.parse(process.env.ALLOWED_HOSTS)
+  : ["localhost", "127.0.0.1"];
 
 export default defineConfig({
   plugins: [
@@ -25,6 +29,7 @@ export default defineConfig({
     }),
   ],
   server: {
+    allowedHosts: ALLOWED_HOSTS,
     proxy: {
       "/api": {
         target: API_URL,

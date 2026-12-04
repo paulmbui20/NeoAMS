@@ -1,7 +1,7 @@
 <!--
   src/lib/components/shell/Sidebar.svelte
   The navigation. It lists what the person may actually do, so there
-  are no dead ends.
+  are no dead ends, with collapsible dropdown groups for multi-page sections.
 -->
 <script lang="ts">
   import { page } from "$app/state";
@@ -19,6 +19,7 @@
     Settings,
     ScrollText,
     ScanLine,
+    ChevronDown,
   } from "lucide-svelte";
 
   type Props = {
@@ -27,18 +28,34 @@
 
   let { onNavigate }: Props = $props();
 
-  type Item = {
+  type SubItem = {
     href: string;
     label: string;
-    icon: typeof Home;
-    /** The permission the person needs. */
     requires?: Permission;
-    /** Only for the global administrator. */
     adminOnly?: boolean;
+    ownerOnly?: boolean;
+    exact?: boolean;
   };
 
-  const items: Item[] = [
-    { href: "/", label: "Today", icon: Home, requires: "booking:read" },
+  type NavItem = {
+    label: string;
+    icon: typeof Home;
+    href?: string;
+    exact?: boolean;
+    requires?: Permission;
+    adminOnly?: boolean;
+    ownerOnly?: boolean;
+    children?: SubItem[];
+  };
+
+  const items: NavItem[] = [
+    {
+      href: "/",
+      label: "Today",
+      icon: Home,
+      requires: "booking:read",
+      exact: true,
+    },
     {
       href: "/bookings",
       label: "Bookings",
@@ -53,22 +70,38 @@
     },
     { href: "/guests", label: "Guests", icon: Users, requires: "guest:read" },
     {
-      href: "/rooms",
       label: "Rooms",
       icon: BedDouble,
       requires: "booking:read",
+      children: [
+        { href: "/rooms", label: "Rooms", exact: true },
+        { href: "/rooms/types", label: "Room Types" },
+      ],
     },
     {
-      href: "/catalog",
       label: "Catalog",
       icon: Package,
       requires: "catalog:manage",
+      children: [
+        { href: "/catalog/services", label: "Services" },
+        { href: "/catalog/amenities", label: "Amenities", ownerOnly: true },
+        { href: "/catalog/images", label: "Images" },
+      ],
     },
     {
-      href: "/finance",
       label: "Finance",
       icon: DollarSign,
       requires: "report:read",
+      children: [
+        { href: "/finance", label: "Overview & Payments", exact: true },
+        { href: "/finance/expenses", label: "Expenses" },
+        { href: "/finance/categories", label: "Expense Categories" },
+        {
+          href: "/finance/payment-methods",
+          label: "Payment Methods",
+          ownerOnly: true,
+        },
+      ],
     },
     {
       href: "/logs",
@@ -83,17 +116,42 @@
       requires: "staff:manage",
     },
     {
-      href: "/admin",
       label: "Administration",
       icon: Settings,
       adminOnly: true,
+      children: [
+        { href: "/admin/properties", label: "Properties" },
+        { href: "/admin/accounts", label: "Accounts" },
+      ],
     },
   ];
 
-  const isActive = (href: string) =>
-    href === "/"
-      ? page.url.pathname === "/"
-      : page.url.pathname.startsWith(href);
+  function canAccess(item: {
+    requires?: Permission;
+    adminOnly?: boolean;
+    ownerOnly?: boolean;
+  }): boolean {
+    if (item.adminOnly) return session.isAdmin;
+    if (item.ownerOnly) {
+      if (session.isAdmin) return true;
+      const role = workspace.current?.role;
+      return !role || role === "owner";
+    }
+    if (!item.requires || session.isAdmin) return true;
+    const role = workspace.current?.role;
+    if (!role) return true;
+    const allowed = rolePermissions[role as keyof typeof rolePermissions];
+    return allowed ? allowed.has(item.requires) : true;
+  }
+
+  function isActive(href: string, exact = false): boolean {
+    if (exact || href === "/") {
+      return page.url.pathname === href;
+    }
+    return (
+      page.url.pathname === href || page.url.pathname.startsWith(href + "/")
+    );
+  }
 
   /**
    * What the person may actually do.
@@ -103,36 +161,123 @@
    * are left alone: the page itself explains what is needed.
    */
   const visible = $derived(
-    items.filter((item) => {
-      if (item.adminOnly) return session.isAdmin;
-      if (!item.requires || session.isAdmin) return true;
-      const role = workspace.current?.role;
-      if (!role) return true;
-      const allowed = rolePermissions[role as keyof typeof rolePermissions];
-      return allowed ? allowed.has(item.requires) : true;
-    }),
+    items
+      .filter((item) => canAccess(item))
+      .map((item) =>
+        item.children
+          ? {
+              ...item,
+              children: item.children.filter((child) => canAccess(child)),
+            }
+          : item,
+      )
+      .filter((item) => !item.children || item.children.length > 0),
   );
+
+  let openGroups = $state<Record<string, boolean>>({});
+
+  function hasActiveChild(item: NavItem): boolean {
+    return (
+      item.children?.some((child) => isActive(child.href, child.exact)) ?? false
+    );
+  }
+
+  $effect(() => {
+    // Only keep the group containing the current route open on navigation.
+    const _path = page.url.pathname;
+    const next: Record<string, boolean> = {};
+    for (const item of visible) {
+      if (item.children) {
+        next[item.label] = hasActiveChild(item);
+      }
+    }
+    openGroups = next;
+  });
+
+  function isExpanded(item: NavItem): boolean {
+    return openGroups[item.label] ?? hasActiveChild(item);
+  }
+
+  function toggleGroup(label: string, currentExpanded: boolean) {
+    openGroups[label] = !currentExpanded;
+  }
 </script>
 
 <nav class="flex flex-col gap-0.5" aria-label="Main">
-  {#each visible as item (item.href)}
-    <a
-      href={item.href}
-      onclick={onNavigate}
-      aria-current={isActive(item.href) ? "page" : undefined}
-      class="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-100 {isActive(
-        item.href,
-      )
-        ? 'bg-ink-900 font-medium text-ink-50'
-        : 'text-ink-600 hover:bg-ink-100 hover:text-ink'}"
-    >
-      <span
-        class="flex size-5 shrink-0 items-center justify-center"
-        aria-hidden="true"
+  {#each visible as item (item.label)}
+    {#if item.children}
+      {@const expanded = isExpanded(item)}
+      {@const activeGroup = hasActiveChild(item)}
+      <div>
+        <button
+          type="button"
+          onclick={() => toggleGroup(item.label, expanded)}
+          aria-expanded={expanded}
+          class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-sm transition-colors duration-100 cursor-pointer {activeGroup
+            ? 'font-medium text-ink'
+            : 'text-ink-600 hover:bg-ink-100 hover:text-ink'}"
+        >
+          <span class="flex items-center gap-2.5">
+            <span
+              class="flex size-5 shrink-0 items-center justify-center"
+              aria-hidden="true"
+            >
+              <item.icon class="size-4" />
+            </span>
+            {item.label}
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 text-ink-muted transition-transform duration-150 {expanded
+              ? 'rotate-0'
+              : '-rotate-90'}"
+            aria-hidden="true"
+          />
+        </button>
+
+        {#if expanded}
+          <div
+            class="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-line pl-2.5"
+          >
+            {#each item.children as child (child.href)}
+              <a
+                href={child.href}
+                onclick={onNavigate}
+                aria-current={isActive(child.href, child.exact)
+                  ? "page"
+                  : undefined}
+                class="flex items-center rounded-md px-2.5 py-1.5 text-sm transition-colors duration-100 {isActive(
+                  child.href,
+                  child.exact,
+                )
+                  ? 'bg-ink-900 font-medium text-ink-50'
+                  : 'text-ink-600 hover:bg-ink-100 hover:text-ink'}"
+              >
+                {child.label}
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {:else if item.href}
+      <a
+        href={item.href}
+        onclick={onNavigate}
+        aria-current={isActive(item.href, item.exact) ? "page" : undefined}
+        class="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-100 {isActive(
+          item.href,
+          item.exact,
+        )
+          ? 'bg-ink-900 font-medium text-ink-50'
+          : 'text-ink-600 hover:bg-ink-100 hover:text-ink'}"
       >
-        <item.icon class="size-4" />
-      </span>
-      {item.label}
-    </a>
+        <span
+          class="flex size-5 shrink-0 items-center justify-center"
+          aria-hidden="true"
+        >
+          <item.icon class="size-4" />
+        </span>
+        {item.label}
+      </a>
+    {/if}
   {/each}
 </nav>
