@@ -44,7 +44,7 @@ describe("date validation", () => {
 });
 
 describe("resolveStay", () => {
-  const schedule = { checkInTime: "14:00", checkOutTime: "10:00" };
+  const schedule = { checkInTime: "19:00", checkOutTime: "10:00" };
 
   it("counts nights between two calendar dates", () => {
     const stay = resolveStay(

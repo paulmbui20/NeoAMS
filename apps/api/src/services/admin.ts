@@ -117,7 +117,7 @@ export const createAdminService = ({
           address: input.address ?? null,
           phone: input.phone ?? null,
           email: input.email ?? null,
-          checkInTime: input.checkInTime ?? "14:00",
+          checkInTime: input.checkInTime ?? "19:00",
           checkOutTime: input.checkOutTime ?? "10:00",
           depositPercent: input.depositPercent ?? 30,
         })

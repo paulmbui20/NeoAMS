@@ -15,6 +15,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { createDraft } from "$lib/utils/draft";
   import { Plus, Pencil, Search } from "lucide-svelte";
@@ -39,6 +40,14 @@
     name: string;
     email: string;
     role: string;
+  };
+
+  type PropertyStaff = {
+    id: number;
+    userId: string;
+    role: string;
+    name: string;
+    email: string;
   };
 
   type PropertyDraft = {
@@ -76,7 +85,7 @@
     address: "",
     phone: "",
     email: "",
-    checkInTime: "14:00",
+    checkInTime: "19:00",
     checkOutTime: "10:00",
     depositPercent: 30,
     ownerMode: "existing",
@@ -98,7 +107,7 @@
     county: "",
     town: "",
     address: "",
-    checkInTime: "14:00",
+    checkInTime: "19:00",
     checkOutTime: "10:00",
     depositPercent: 30,
     phone: "",
@@ -107,6 +116,13 @@
   });
   let editPropertyBusy = $state(false);
   let editPropertyErrors = $state<Record<string, string>>({});
+
+  let ownerManagementProperty = $state<Property | null>(null);
+  let propertyRoster = $state<PropertyStaff[]>([]);
+  let selectedOwnerId = $state("");
+  let ownerManagementLoading = $state(false);
+  let ownerManagementBusy = $state(false);
+  let ownerManagementError = $state<string | null>(null);
 
   async function load() {
     loading = true;
@@ -151,7 +167,7 @@
         address: "",
         phone: "",
         email: "",
-        checkInTime: "14:00",
+        checkInTime: "19:00",
         checkOutTime: "10:00",
         depositPercent: 30,
         ownerMode: accounts.length > 0 ? "existing" : "new",
@@ -185,7 +201,7 @@
       address: "",
       phone: "",
       email: "",
-      checkInTime: "14:00",
+      checkInTime: "19:00",
       checkOutTime: "10:00",
       depositPercent: 30,
       ownerMode: accounts.length > 0 ? "existing" : "new",
@@ -272,7 +288,7 @@
         address: propertyForm.address.trim() || undefined,
         phone: propertyForm.phone.trim() || undefined,
         email: propertyForm.email.trim() || undefined,
-        checkInTime: propertyForm.checkInTime || "14:00",
+        checkInTime: propertyForm.checkInTime || "19:00",
         checkOutTime: propertyForm.checkOutTime || "10:00",
         depositPercent: propertyForm.depositPercent,
         owner: ownerPayload,
@@ -368,6 +384,93 @@
     }
   }
 
+  async function loadPropertyRoster() {
+    if (!ownerManagementProperty) return;
+    ownerManagementLoading = true;
+    ownerManagementError = null;
+    try {
+      const result = await api.get<{ data: PropertyStaff[] }>(
+        `/properties/${ownerManagementProperty.id}/staff`,
+      );
+      propertyRoster = result.data;
+    } catch (err) {
+      ownerManagementError =
+        err instanceof ApiError
+          ? err.message
+          : "The property owners could not be loaded.";
+    } finally {
+      ownerManagementLoading = false;
+    }
+  }
+
+  function openOwnerManagement(property: Property) {
+    ownerManagementProperty = property;
+    propertyRoster = [];
+    selectedOwnerId = "";
+    ownerManagementError = null;
+    void loadPropertyRoster();
+  }
+
+  function closeOwnerManagement() {
+    if (ownerManagementBusy) return;
+    ownerManagementProperty = null;
+    propertyRoster = [];
+    selectedOwnerId = "";
+    ownerManagementError = null;
+  }
+
+  async function addOwner() {
+    if (!ownerManagementProperty || !selectedOwnerId) return;
+    const existingMember = propertyRoster.find(
+      (member) => member.userId === selectedOwnerId,
+    );
+    ownerManagementBusy = true;
+    try {
+      if (existingMember) {
+        await api.patch(
+          `/properties/${ownerManagementProperty.id}/staff/${existingMember.id}`,
+          { role: "owner" },
+        );
+      } else {
+        await api.post(`/properties/${ownerManagementProperty.id}/staff`, {
+          userId: selectedOwnerId,
+          role: "owner",
+        });
+      }
+      selectedOwnerId = "";
+      toast.success("Property owner updated");
+      await loadPropertyRoster();
+    } catch (err) {
+      toast.error(
+        "Could not assign owner",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      ownerManagementBusy = false;
+    }
+  }
+
+  async function removeOwner(owner: PropertyStaff) {
+    if (!ownerManagementProperty || propertyOwners.length <= 1) return;
+    if (!window.confirm(`Remove ${owner.name} as an owner of this property?`))
+      return;
+    ownerManagementBusy = true;
+    try {
+      await api.delete(
+        `/properties/${ownerManagementProperty.id}/staff/${owner.id}`,
+      );
+      toast.success("Owner removed");
+      await loadPropertyRoster();
+    } catch (err) {
+      toast.error(
+        "Could not remove owner",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      ownerManagementBusy = false;
+    }
+  }
+
   onMount(async () => {
     if (!session.loading && !session.isSignedIn) {
       await goto("/login", { replaceState: true });
@@ -392,6 +495,15 @@
 
   const selectedOwnerAccount = $derived(
     accounts.find((a) => a.id === propertyForm.selectedUserId),
+  );
+
+  const propertyOwners = $derived(
+    propertyRoster.filter((member) => member.role === "owner"),
+  );
+  const assignableOwnerAccounts = $derived(
+    accounts.filter(
+      (account) => !propertyOwners.some((owner) => owner.userId === account.id),
+    ),
   );
 </script>
 
@@ -421,9 +533,9 @@
           <div
             class="mb-4 flex items-center justify-between rounded-lg bg-surface-muted p-2.5 text-xs border border-line"
           >
-            <span class="text-ink-muted"
-              >Unsaved progress was restored from your browser.</span
-            >
+            <span class="text-ink-muted">
+              Unsaved progress was restored from your browser.
+            </span>
             <button
               type="button"
               class="text-error font-medium hover:underline cursor-pointer"
@@ -745,28 +857,28 @@
               <div class="grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <span class="text-ink-muted">Location:</span>
-                  <span class="font-medium text-ink ml-1"
-                    >{propertyForm.town}, {propertyForm.county}</span
-                  >
+                  <span class="font-medium text-ink ml-1">
+                    {propertyForm.town}, {propertyForm.county}
+                  </span>
                 </div>
                 <div>
                   <span class="text-ink-muted">Deposit:</span>
-                  <span class="font-medium text-ink ml-1"
-                    >{propertyForm.depositPercent}%</span
-                  >
+                  <span class="font-medium text-ink ml-1">
+                    {propertyForm.depositPercent}%
+                  </span>
                 </div>
                 <div>
                   <span class="text-ink-muted">Check In / Out:</span>
-                  <span class="font-medium text-ink ml-1"
-                    >{propertyForm.checkInTime} / {propertyForm.checkOutTime}</span
-                  >
+                  <span class="font-medium text-ink ml-1">
+                    {propertyForm.checkInTime} / {propertyForm.checkOutTime}
+                  </span>
                 </div>
                 {#if propertyForm.phone}
                   <div>
                     <span class="text-ink-muted">Phone:</span>
-                    <span class="font-medium text-ink ml-1"
-                      >{propertyForm.phone}</span
-                    >
+                    <span class="font-medium text-ink ml-1">
+                      {propertyForm.phone}
+                    </span>
                   </div>
                 {/if}
               </div>
@@ -776,12 +888,12 @@
                 {#if propertyForm.ownerMode === "existing"}
                   {#if selectedOwnerAccount}
                     <div class="flex items-center gap-2">
-                      <span class="font-semibold text-ink"
-                        >{selectedOwnerAccount.name}</span
-                      >
-                      <span class="text-ink-muted"
-                        >({selectedOwnerAccount.email})</span
-                      >
+                      <span class="font-semibold text-ink">
+                        {selectedOwnerAccount.name}
+                      </span>
+                      <span class="text-ink-muted">
+                        ({selectedOwnerAccount.email})
+                      </span>
                       <Badge tone="info">Existing account</Badge>
                     </div>
                   {:else}
@@ -789,15 +901,15 @@
                   {/if}
                 {:else}
                   <div class="flex items-center gap-2">
-                    <span class="font-semibold text-ink"
-                      >{propertyForm.newOwnerName}</span
-                    >
-                    <span class="text-ink-muted"
-                      >({propertyForm.newOwnerEmail})</span
-                    >
-                    <Badge tone="success"
-                      >New user account will be created</Badge
-                    >
+                    <span class="font-semibold text-ink">
+                      {propertyForm.newOwnerName}
+                    </span>
+                    <span class="text-ink-muted">
+                      ({propertyForm.newOwnerEmail})
+                    </span>
+                    <Badge tone="success">
+                      New user account will be created
+                    </Badge>
                   </div>
                 {/if}
               </div>
@@ -1022,6 +1134,14 @@
                   <Button
                     size="sm"
                     variant="secondary"
+                    onclick={() => openOwnerManagement(property)}
+                    title="Manage property owners"
+                  >
+                    Owners
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
                     onclick={() => openEditProperty(property)}
                     title="Edit property"
                   >
@@ -1063,3 +1183,114 @@
     {/if}
   </div>
 {/if}
+
+<Modal
+  title={ownerManagementProperty
+    ? `Manage Owners — ${ownerManagementProperty.name}`
+    : "Manage Owners"}
+  open={ownerManagementProperty !== null}
+  onclose={closeOwnerManagement}
+  width="max-w-lg"
+>
+  <div class="space-y-4">
+    <p class="text-sm text-ink-muted">
+      Add existing users as owners or remove an owner’s access. Every property
+      must keep at least one owner.
+    </p>
+
+    {#if ownerManagementError}
+      <div class="rounded-md border border-error/30 bg-error/5 p-3">
+        <p class="text-sm text-error">{ownerManagementError}</p>
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => void loadPropertyRoster()}
+        >
+          Retry
+        </Button>
+      </div>
+    {:else if ownerManagementLoading}
+      <div class="py-4 text-center text-sm text-ink-muted">
+        Loading property owners…
+      </div>
+    {:else}
+      <div class="space-y-2">
+        {#if propertyOwners.length === 0}
+          <p class="rounded-md bg-surface-muted p-3 text-sm text-ink-muted">
+            This property currently has no owner.
+          </p>
+        {:else}
+          {#each propertyOwners as owner (owner.id)}
+            <div
+              class="flex items-center justify-between gap-3 rounded-md border border-line p-3"
+            >
+              <div class="min-w-0">
+                <p class="truncate text-sm font-medium text-ink">
+                  {owner.name}
+                </p>
+                <p class="truncate text-xs text-ink-muted">{owner.email}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => void removeOwner(owner)}
+                disabled={ownerManagementBusy ||
+                  propertyOwners.length <= 1 ||
+                  owner.userId === session.user?.id}
+                title={owner.userId === session.user?.id
+                  ? "You cannot remove your own roster entry"
+                  : propertyOwners.length <= 1
+                    ? "Assign another owner before removing the last owner"
+                    : "Remove this owner"}
+              >
+                Remove
+              </Button>
+            </div>
+          {/each}
+        {/if}
+      </div>
+
+      <div class="space-y-3 border-t border-line pt-4">
+        <Field label="Add an owner">
+          {#snippet children({ id, describedBy })}
+            <select
+              {id}
+              aria-describedby={describedBy}
+              bind:value={selectedOwnerId}
+              class="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
+            >
+              <option value="">Select an account…</option>
+              {#each assignableOwnerAccounts as account (account.id)}
+                {@const member = propertyRoster.find(
+                  (entry) => entry.userId === account.id,
+                )}
+                <option value={account.id}>
+                  {account.name} — {account.email}{member
+                    ? ` (promote from ${member.role})`
+                    : ""}
+                </option>
+              {/each}
+            </select>
+          {/snippet}
+        </Field>
+        {#if assignableOwnerAccounts.length === 0}
+          <p class="text-xs text-ink-muted">
+            No other accounts are available. Create one in
+            <a class="font-medium text-ink underline" href="/admin/accounts">
+              Accounts
+            </a>, then assign them here.
+          </p>
+        {/if}
+        <div class="flex justify-end">
+          <Button
+            onclick={() => void addOwner()}
+            loading={ownerManagementBusy}
+            disabled={!selectedOwnerId || ownerManagementBusy}
+          >
+            Add Owner
+          </Button>
+        </div>
+      </div>
+    {/if}
+  </div>
+</Modal>

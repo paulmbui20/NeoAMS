@@ -193,7 +193,7 @@ export function seedProperty(ctx: TestCtx, name = "Test Lodge") {
       slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       county: "Nairobi",
       town: "Nairobi",
-      checkInTime: "14:00",
+      checkInTime: "19:00",
       checkOutTime: "10:00",
       depositPercent: 30,
     })

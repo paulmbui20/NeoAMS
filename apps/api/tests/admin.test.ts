@@ -1,7 +1,14 @@
 // tests/admin.test.ts
 // The global administration area: properties and user accounts.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createTestCtx, createUser, signIn, type TestCtx } from "./helpers";
+import {
+  assignStaff,
+  createTestCtx,
+  createUser,
+  seedProperty,
+  signIn,
+  type TestCtx,
+} from "./helpers";
 import { user } from "../src/db/schema/auth";
 import { propertyStaff } from "../src/db/schema";
 
@@ -173,6 +180,60 @@ describe("admin area", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("lets admins promote and remove property owners without orphaning a property", async () => {
+    const seeded = seedProperty(ctx, "Owner Management Lodge");
+    const currentOwner = await createUser(ctx, {
+      email: "current-owner@example.com",
+    });
+    const manager = await createUser(ctx, {
+      email: "promoted-owner@example.com",
+    });
+    assignStaff(ctx, seeded.property.id, currentOwner.id, "owner");
+    assignStaff(ctx, seeded.property.id, manager.id, "manager");
+
+    const managerRosterEntry = ctx.db
+      .select()
+      .from(propertyStaff)
+      .all()
+      .find(
+        (member) =>
+          member.propertyId === seeded.property.id &&
+          member.userId === manager.id,
+      )!;
+    const promote = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${managerRosterEntry.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { role: "owner" },
+    });
+    expect(promote.statusCode).toBe(200);
+    expect(promote.json().role).toBe("owner");
+
+    const currentOwnerRosterEntry = ctx.db
+      .select()
+      .from(propertyStaff)
+      .all()
+      .find(
+        (member) =>
+          member.propertyId === seeded.property.id &&
+          member.userId === currentOwner.id,
+      )!;
+    const removePreviousOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${currentOwnerRosterEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removePreviousOwner.statusCode).toBe(200);
+
+    const removeLastOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${managerRosterEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removeLastOwner.statusCode).toBe(422);
+    expect(removeLastOwner.json().error.code).toBe("LAST_OWNER");
   });
 
   /* ----------------------------------------------------------------- users */
