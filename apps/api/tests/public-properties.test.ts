@@ -241,4 +241,32 @@ describe("public property listing API", () => {
     });
     expect(write.statusCode).toBe(404);
   });
+
+  it("publishes the listing endpoints and their schemas in OpenAPI", async () => {
+    await ctx.app.ready();
+    const reference = ctx.app.swagger();
+    const list = reference.paths?.["/api/v1/public/properties"]?.get;
+    const detail = reference.paths?.["/api/v1/public/properties/{slug}"]?.get;
+
+    expect(list?.summary).toBe(
+      "List active properties for public listing sites",
+    );
+    expect(list?.parameters).toContainEqual(
+      expect.objectContaining({ name: "limit", in: "query" }),
+    );
+    expect(list?.responses["200"]).toBeDefined();
+    expect(list?.responses["200"]).toHaveProperty(
+      "content.application/json.schema.properties.data",
+    );
+    expect(detail?.summary).toBe(
+      "Get public property details and bookable room types",
+    );
+    expect(detail?.parameters).toContainEqual(
+      expect.objectContaining({ name: "slug", in: "path" }),
+    );
+    expect(detail?.responses["200"]).toBeDefined();
+    expect(detail?.responses["200"]).toHaveProperty(
+      "content.application/json.schema.properties.roomTypes",
+    );
+  });
 });

@@ -25,6 +25,40 @@ const PublicPropertyListQuery = s.type({
   town: queryText,
 });
 
+const nullableStringSchema = {
+  anyOf: [{ type: "string" }, { type: "null" }],
+} as const;
+const publicImageSchema = {
+  type: "object",
+  required: ["url", "altText", "isPrimary"],
+  properties: {
+    url: { type: "string", example: "/uploads/property-image.webp" },
+    altText: nullableStringSchema,
+    isPrimary: { type: "boolean" },
+  },
+} as const;
+const amenitySchema = {
+  type: "object",
+  required: ["name", "icon"],
+  properties: { name: { type: "string" }, icon: nullableStringSchema },
+} as const;
+const errorSchema = {
+  type: "object",
+  required: ["error"],
+  properties: {
+    error: {
+      type: "object",
+      required: ["code", "message"],
+      properties: {
+        code: { type: "string" },
+        message: { type: "string" },
+        details: {},
+        requestId: { type: "string" },
+      },
+    },
+  },
+} as const;
+
 const cacheHeaders = {
   "cache-control":
     "public, max-age=60, s-maxage=300, stale-while-revalidate=60",
@@ -40,6 +74,106 @@ export const publicPropertyRoutes =
         schema: {
           tags: ["Public"],
           summary: "List active properties for public listing sites",
+          description:
+            "Anonymous, read-only listing endpoint. Results are ordered by name, cached briefly, and limited to 120 requests per minute. Inactive properties are omitted.",
+          querystring: {
+            type: "object",
+            properties: {
+              limit: {
+                type: "integer",
+                minimum: 1,
+                maximum: 50,
+                default: 20,
+                description: "Maximum number of properties in this page.",
+              },
+              offset: {
+                type: "integer",
+                minimum: 0,
+                maximum: 1_000_000,
+                default: 0,
+              },
+              country: {
+                type: "string",
+                minLength: 1,
+                maxLength: 100,
+                description: "Exact country filter.",
+              },
+              county: {
+                type: "string",
+                minLength: 1,
+                maxLength: 100,
+                description: "Exact county filter.",
+              },
+              town: {
+                type: "string",
+                minLength: 1,
+                maxLength: 100,
+                description: "Exact town filter.",
+              },
+            },
+          },
+          response: {
+            200: {
+              type: "object",
+              required: ["data", "pagination"],
+              properties: {
+                data: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: [
+                      "name",
+                      "slug",
+                      "description",
+                      "location",
+                      "coverImage",
+                    ],
+                    properties: {
+                      name: { type: "string" },
+                      slug: { type: "string" },
+                      description: nullableStringSchema,
+                      location: {
+                        type: "object",
+                        required: ["country", "county", "town"],
+                        properties: {
+                          country: { type: "string" },
+                          county: { type: "string" },
+                          town: { type: "string" },
+                        },
+                      },
+                      coverImage: {
+                        anyOf: [
+                          {
+                            type: "object",
+                            required: ["url", "altText"],
+                            properties: {
+                              url: {
+                                type: "string",
+                                example: "/uploads/property-image.webp",
+                              },
+                              altText: nullableStringSchema,
+                            },
+                          },
+                          { type: "null" },
+                        ],
+                      },
+                    },
+                  },
+                },
+                pagination: {
+                  type: "object",
+                  required: ["limit", "offset", "total"],
+                  properties: {
+                    limit: { type: "integer" },
+                    offset: { type: "integer" },
+                    total: { type: "integer" },
+                  },
+                },
+              },
+            },
+            400: errorSchema,
+            429: errorSchema,
+          },
         },
       },
       async (req, reply) => {
@@ -55,6 +189,111 @@ export const publicPropertyRoutes =
         schema: {
           tags: ["Public"],
           summary: "Get public property details and bookable room types",
+          description:
+            "Anonymous, read-only details for an active property. Includes general location, check-in/out times, images, amenities, active services, and active room types. Direct contact details, exact address, precise coordinates, room numbers, and room status are not returned. Cached briefly; limited to 120 requests per minute.",
+          params: {
+            type: "object",
+            required: ["slug"],
+            properties: {
+              slug: {
+                type: "string",
+                pattern: "^[a-z0-9-]{1,100}$",
+                description: "The public property slug.",
+              },
+            },
+          },
+          response: {
+            200: {
+              type: "object",
+              required: [
+                "name",
+                "slug",
+                "description",
+                "location",
+                "checkInTime",
+                "checkOutTime",
+                "images",
+                "amenities",
+                "services",
+                "roomTypes",
+              ],
+              properties: {
+                name: { type: "string" },
+                slug: { type: "string" },
+                description: nullableStringSchema,
+                location: {
+                  type: "object",
+                  required: ["country", "county", "town"],
+                  properties: {
+                    country: { type: "string" },
+                    county: { type: "string" },
+                    town: { type: "string" },
+                  },
+                },
+                checkInTime: { type: "string", example: "14:00" },
+                checkOutTime: { type: "string", example: "10:00" },
+                images: { type: "array", items: publicImageSchema },
+                amenities: { type: "array", items: amenitySchema },
+                services: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: [
+                      "slug",
+                      "name",
+                      "description",
+                      "priceCents",
+                      "currency",
+                    ],
+                    properties: {
+                      slug: { type: "string" },
+                      name: { type: "string" },
+                      description: nullableStringSchema,
+                      priceCents: { type: "integer", minimum: 0 },
+                      currency: { type: "string", enum: ["KES"] },
+                    },
+                  },
+                },
+                roomTypes: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: [
+                      "slug",
+                      "name",
+                      "description",
+                      "pricePerNightCents",
+                      "pricePerHourCents",
+                      "currency",
+                      "maxOccupancy",
+                      "bedConfiguration",
+                      "images",
+                      "amenities",
+                    ],
+                    properties: {
+                      slug: { type: "string" },
+                      name: { type: "string" },
+                      description: nullableStringSchema,
+                      pricePerNightCents: { type: "integer", minimum: 0 },
+                      pricePerHourCents: {
+                        anyOf: [
+                          { type: "integer", minimum: 0 },
+                          { type: "null" },
+                        ],
+                      },
+                      currency: { type: "string", enum: ["KES"] },
+                      maxOccupancy: { type: "integer", minimum: 1 },
+                      bedConfiguration: nullableStringSchema,
+                      images: { type: "array", items: publicImageSchema },
+                      amenities: { type: "array", items: amenitySchema },
+                    },
+                  },
+                },
+              },
+            },
+            404: errorSchema,
+            429: errorSchema,
+          },
         },
       },
       async (req, reply) => {
