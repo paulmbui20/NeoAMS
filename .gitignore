@@ -59,6 +59,8 @@ diff.txt
 .svelte-kit/
 build/
 
+uploads/
+
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
