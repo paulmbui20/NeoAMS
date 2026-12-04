@@ -16,6 +16,7 @@ import { createGuestService } from "./services/guest";
 import { createOverviewService } from "./services/overview";
 import { createOversightService } from "./services/oversight";
 import { createPropertyService } from "./services/property";
+import { createPublicListingService } from "./services/public-listings";
 import { createReceiptService } from "./services/receipt";
 import { createUsersService } from "./services/users";
 
@@ -31,6 +32,7 @@ export function createContainer(
   const users = createUsersService({ db, auth });
   const admin = createAdminService({ db, users });
   const property = createPropertyService({ db, users });
+  const publicListings = createPublicListingService({ db });
   const receipt = createReceiptService({
     db,
     clock,
@@ -73,6 +75,7 @@ export function createContainer(
       overview,
       oversight,
       property,
+      publicListings,
       receipt,
       users,
     },

@@ -190,6 +190,8 @@ http://localhost:3000/reference
 | `/api/v1/admin/properties/:id`                            | `GET`, `PATCH`    | Read or update a property                                                           | Global admin                             |
 | `/api/v1/admin/users`                                     | `GET`, `POST`     | Search or create accounts                                                           | Global admin                             |
 | `/api/v1/admin/users/:id`                                 | `GET`, `PATCH`    | Read or change an account                                                           | Global admin                             |
+| `/api/v1/public/properties`                               | `GET`             | Paginated active property listings with optional location filters                   | Public                                   |
+| `/api/v1/public/properties/:slug`                         | `GET`             | Public property details, images, amenities, services, and room types                | Public                                   |
 | `/api/v1/public/properties/:slug/availability`            | `GET`             | Check room availability & pricing for stay dates                                    | Public                                   |
 | `/api/v1/public/properties/:slug/bookings`                | `POST`            | Create online booking with provisional hold                                         | Public / User                            |
 | `/api/v1/public/bookings/lookup`                          | `POST`            | View booking summary (by reference + phone)                                         | Public / Guest                           |

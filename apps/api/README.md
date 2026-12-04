@@ -175,6 +175,17 @@ Property-scoped services keep records such as bookings, guests, payments, expens
 
 The unauthenticated public API is deliberately limited to public listing availability and guest booking workflows. It is not a way to browse staff or financial data. Public booking endpoints use rate limits; public image delivery does not require a session.
 
+Active properties are listed for public sites; inactive properties return the same not-found response as unknown slugs. Public detail responses contain general location (country, county, and town), active room types, property and room-type images, amenities, and active services. They do not expose direct contact details, exact address/coordinates, staff, finance records, physical room numbers, or room operational status. Listing responses are paginated and cached briefly for public web delivery.
+
+### Public listing quick start
+
+```bash
+curl 'http://localhost:3000/api/v1/public/properties?limit=20&offset=0&county=Nairobi'
+curl 'http://localhost:3000/api/v1/public/properties/safari-haven-residence'
+```
+
+The list accepts `limit` (1–50), `offset`, and exact `country`, `county`, or `town` filters. It returns card fields and a primary/fallback cover image. The detail response includes general location, check-in/out times, galleries, amenities, active services, and active **room types** with pricing and per-type images/amenities. For privacy, it omits direct contact details, exact street address, and precise coordinates. It never includes physical room numbers or room status. Prices are integer KES cents; use the existing `/api/v1/public/properties/:slug/availability` endpoint for date- and party-specific availability and quotes.
+
 ## API Overview
 
 The complete, interactive OpenAPI reference is available at [`/reference`](http://localhost:3000/reference). The routes below summarize the main API surface; request and response schemas are documented there.
@@ -189,6 +200,8 @@ The complete, interactive OpenAPI reference is available at [`/reference`](http:
 | `/api/v1/me/bookings...`                                                                               | `GET`, `POST`                           | Signed-in user's booking history, booking details, cancellation, and payment proof.                                                               |
 | `/api/v1/admin/properties...`                                                                          | `GET`, `POST`, `PATCH`                  | Global-admin property directory and property management.                                                                                          |
 | `/api/v1/admin/users...`                                                                               | `GET`, `POST`, `PATCH`                  | Global-admin account management, including role changes, bans, password resets, and session revocation.                                           |
+| `/api/v1/public/properties`                                                                            | `GET`                                   | Paginated active property cards; supports `limit`, `offset`, `country`, `county`, and `town` filters.                                             |
+| `/api/v1/public/properties/:slug`                                                                      | `GET`                                   | Active property details with general location, images, amenities, services, and bookable room types.                                              |
 | `/api/v1/public/properties/:slug/availability`                                                         | `GET`                                   | Public property availability and pricing lookup.                                                                                                  |
 | `/api/v1/public/properties/:slug/bookings`                                                             | `POST`                                  | Create an online booking with an unpaid hold.                                                                                                     |
 | `/api/v1/public/bookings/lookup`                                                                       | `POST`                                  | Look up a booking using its reference and guest phone number.                                                                                     |
