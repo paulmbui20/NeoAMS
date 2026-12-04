@@ -8,6 +8,8 @@ A high-performance property management and booking engine for Bed & Breakfasts (
 
 - **Multi-Property & Staff Access Control**:
   - Global `admin` and `user` accounts with property-specific roles (`owner`, `manager`, `receptionist`, `accountant`, `staff`).
+  - Property owners can access only their assigned properties; global admins retain system-wide access and can assign, promote, or remove property owners.
+  - Each property must retain at least one owner.
   - Granular permission matrix (`booking:read`, `booking:write`, `guest:read`, `guest:write`, `payment:write`, `expense:manage`, `report:read`, `audit:read`, …), defined once in `packages/shared` and used by both the API and the interface.
   - Horizontal management: an owner may manage accounts and roles _below_ their own level, but never an administrator.
 - **Dynamic Availability Engine**:
@@ -32,6 +34,7 @@ A high-performance property management and booking engine for Bed & Breakfasts (
   - Session cookies, a forced password change for every account that was created with a temporary one.
   - A sign-in rate limit, and an origin check that refuses a write from another site.
   - Uploads are identified by their bytes, not by their name or their headers.
+  - Image uploads and references are property-scoped; image URLs remain public for property listing websites.
 
 ---
 
@@ -146,7 +149,7 @@ the session cookie needs no special handling.
 | `/rooms`           | The inventory and the state of every room; housekeeping changes it here.  |
 | `/finance`         | Revenue, expenses, the payments waiting to be checked.                    |
 | `/staff`           | The roster: add somebody, change a role, give a new temporary password.   |
-| `/admin`           | The properties of the installation and the accounts of the people.        |
+| `/admin`           | All properties, property owner assignments, and user accounts.            |
 
 The navigation only offers what the person may actually do, so there are no
 dead ends: a receptionist sees Today, Bookings, Guests and Rooms; the
@@ -176,36 +179,40 @@ http://localhost:3000/reference
 
 ## API Overview
 
-| Route                                                     | Method         | Description                                                                         | Access                                   |
-| :-------------------------------------------------------- | :------------- | :---------------------------------------------------------------------------------- | :--------------------------------------- |
-| `/api/v1/setup`                                           | `GET`, `POST`  | Is the system installed? Install it.                                                | Public, once                             |
-| `/api/auth/*`                                             | `GET`, `POST`  | Better Auth endpoints (sign-in, sign-out, session)                                  | Public                                   |
-| `/api/v1/me`                                              | `GET`          | Get authenticated user info & accessible properties                                 | Authenticated                            |
-| `/api/v1/me/guest`                                        | `GET`, `PUT`   | View or update guest profile                                                        | Authenticated                            |
-| `/api/v1/me/bookings`                                     | `GET`          | View booking history for authenticated user                                         | Authenticated                            |
-| `/api/v1/admin/properties`                                | `GET`, `POST`  | List or create properties                                                           | Global admin                             |
-| `/api/v1/admin/users`                                     | `GET`, `POST`  | Search or create accounts                                                           | Global admin                             |
-| `/api/v1/admin/users/:id`                                 | `GET`, `PATCH` | Read or change an account                                                           | Global admin                             |
-| `/api/v1/public/properties/:slug/availability`            | `GET`          | Check room availability & pricing for stay dates                                    | Public                                   |
-| `/api/v1/public/properties/:slug/bookings`                | `POST`         | Create online booking with provisional hold                                         | Public / User                            |
-| `/api/v1/public/bookings/lookup`                          | `POST`         | View booking summary (by reference + phone)                                         | Public / Guest                           |
-| `/api/v1/public/bookings/:reference/payments`             | `POST`         | Submit payment confirmation / proof message                                         | Public / Guest                           |
-| `/api/v1/public/bookings/:reference/cancel`               | `POST`         | Self-service cancellation                                                           | Public / Guest                           |
-| `/api/v1/properties/:propertyId`                          | `GET`, `PATCH` | Read or change the property settings                                                | Property staff                           |
-| `/api/v1/properties/:propertyId/staff`                    | `GET`, `POST`  | The roster: list staff, add somebody                                                | Owner                                    |
-| `/api/v1/properties/:propertyId/room-types`               | `GET`, `POST`  | The catalogue of room types                                                         | `catalog:manage`                         |
-| `/api/v1/properties/:propertyId/rooms`                    | `GET`, `POST`  | The rooms                                                                           | `catalog:manage`                         |
-| `/api/v1/properties/:propertyId/guests`                   | `GET`, `POST`  | Search guests or find/create guest record                                           | Staff (`guest:read` / `guest:write`)     |
-| `/api/v1/properties/:propertyId/bookings`                 | `GET`, `POST`  | List property bookings or create desk reservation                                   | Staff (`booking:read` / `booking:write`) |
-| `/api/v1/properties/:propertyId/bookings/:id`             | `GET`, `PATCH` | Detailed booking view, or an edit                                                   | Staff (`booking:read`)                   |
-| `/api/v1/properties/:propertyId/bookings/:id/receipt`     | `GET`          | Prepare a thermal booking receipt and signed verification token                     | Staff (`booking:read`)                   |
-| `/api/v1/properties/:propertyId/receipts/verify`          | `POST`         | Verify a receipt and whether its booking is currently checked in                    | Staff (`booking:read`)                   |
-| `/api/v1/properties/:propertyId/bookings/:id/:transition` | `POST`         | Execute status transition (`confirm`, `check-in`, `check-out`, `no-show`, `cancel`) | Staff (`booking:write`)                  |
-| `/api/v1/properties/:propertyId/bookings/:id/payments`    | `POST`         | Record payment, deposit, or refund                                                  | Staff (`payment:write`)                  |
-| `/api/v1/properties/:propertyId/expenses`                 | `GET`, `POST`  | Record and list the expenses of the property                                        | Staff (`expense:manage`)                 |
-| `/api/v1/properties/:propertyId/reports/summary`          | `GET`          | Revenue, expenses and net for a period                                              | Staff (`report:read`)                    |
-| `/api/v1/properties/:propertyId/today`                    | `GET`          | Arrivals, departures, in-house and the rooms needing attention                      | Staff (`booking:read`)                   |
-| `/api/v1/uploads`                                         | `POST`         | Upload an image                                                                     | Authenticated                            |
+| Route                                                     | Method            | Description                                                                         | Access                                   |
+| :-------------------------------------------------------- | :---------------- | :---------------------------------------------------------------------------------- | :--------------------------------------- |
+| `/api/v1/setup`                                           | `GET`, `POST`     | Is the system installed? Install it.                                                | Public, once                             |
+| `/api/auth/*`                                             | `GET`, `POST`     | Better Auth endpoints (sign-in, sign-out, session)                                  | Public                                   |
+| `/api/v1/me`                                              | `GET`             | Get authenticated user info & accessible properties                                 | Authenticated                            |
+| `/api/v1/me/guest`                                        | `GET`, `PUT`      | View or update guest profile                                                        | Authenticated                            |
+| `/api/v1/me/bookings`                                     | `GET`             | View booking history for authenticated user                                         | Authenticated                            |
+| `/api/v1/admin/properties`                                | `GET`, `POST`     | List or create properties                                                           | Global admin                             |
+| `/api/v1/admin/properties/:id`                            | `GET`, `PATCH`    | Read or update a property                                                           | Global admin                             |
+| `/api/v1/admin/users`                                     | `GET`, `POST`     | Search or create accounts                                                           | Global admin                             |
+| `/api/v1/admin/users/:id`                                 | `GET`, `PATCH`    | Read or change an account                                                           | Global admin                             |
+| `/api/v1/public/properties/:slug/availability`            | `GET`             | Check room availability & pricing for stay dates                                    | Public                                   |
+| `/api/v1/public/properties/:slug/bookings`                | `POST`            | Create online booking with provisional hold                                         | Public / User                            |
+| `/api/v1/public/bookings/lookup`                          | `POST`            | View booking summary (by reference + phone)                                         | Public / Guest                           |
+| `/api/v1/public/bookings/:reference/payments`             | `POST`            | Submit payment confirmation / proof message                                         | Public / Guest                           |
+| `/api/v1/public/bookings/:reference/cancel`               | `POST`            | Self-service cancellation                                                           | Public / Guest                           |
+| `/api/v1/properties/:propertyId`                          | `GET`, `PATCH`    | Read or change the property settings                                                | Property staff                           |
+| `/api/v1/properties/:propertyId/staff`                    | `GET`, `POST`     | List the roster or add staff; assigning an owner is admin-only                      | Property `staff:manage` or global admin  |
+| `/api/v1/properties/:propertyId/staff/:staffId`           | `PATCH`, `DELETE` | Change a role or remove staff; owner changes are admin-only                         | Property `staff:manage` or global admin  |
+| `/api/v1/properties/:propertyId/room-types`               | `GET`, `POST`     | The catalogue of room types                                                         | `catalog:manage`                         |
+| `/api/v1/properties/:propertyId/rooms`                    | `GET`, `POST`     | The rooms                                                                           | `catalog:manage`                         |
+| `/api/v1/properties/:propertyId/guests`                   | `GET`, `POST`     | Search guests or find/create guest record                                           | Staff (`guest:read` / `guest:write`)     |
+| `/api/v1/properties/:propertyId/bookings`                 | `GET`, `POST`     | List property bookings or create desk reservation                                   | Staff (`booking:read` / `booking:write`) |
+| `/api/v1/properties/:propertyId/bookings/:id`             | `GET`, `PATCH`    | Detailed booking view, or an edit                                                   | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/bookings/:id/receipt`     | `GET`             | Prepare a thermal booking receipt and signed verification token                     | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/receipts/verify`          | `POST`            | Verify a receipt and whether its booking is currently checked in                    | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/bookings/:id/:transition` | `POST`            | Execute status transition (`confirm`, `check-in`, `check-out`, `no-show`, `cancel`) | Staff (`booking:write`)                  |
+| `/api/v1/properties/:propertyId/bookings/:id/payments`    | `POST`            | Record payment, deposit, or refund                                                  | Staff (`payment:write`)                  |
+| `/api/v1/properties/:propertyId/expenses`                 | `GET`, `POST`     | Record and list the expenses of the property                                        | Staff (`expense:manage`)                 |
+| `/api/v1/properties/:propertyId/reports/summary`          | `GET`             | Revenue, expenses and net for a period                                              | Staff (`report:read`)                    |
+| `/api/v1/properties/:propertyId/today`                    | `GET`             | Arrivals, departures, in-house and the rooms needing attention                      | Staff (`booking:read`)                   |
+| `/api/v1/properties/:propertyId/uploads`                  | `POST`            | Upload an image for a property                                                      | Property `catalog:manage`                |
+| `/api/v1/properties/:propertyId/uploads/:filename`        | `DELETE`          | Delete an unused image belonging to that property                                   | Property `catalog:manage`                |
+| `/api/v1/uploads/:filename`                               | `GET`             | Serve a public image for listing pages                                              | Public                                   |
 
 ---
 
