@@ -309,6 +309,7 @@ export const createBookingService = ({
       .run();
     audit.log(tx, {
       actor,
+      propertyId: room.propertyId,
       action: `booking.${t}`,
       entity: "booking",
       entityId: booking.id,
@@ -448,8 +449,8 @@ export const createBookingService = ({
         }
         const guestId =
           input.guestId !== undefined
-            ? guest.requireId(tx, input.guestId)
-            : guest.findOrCreate(tx, input.guest!).id; // the struct guarantees one of the two
+            ? guest.requireId(tx, propertyId, input.guestId)
+            : guest.findOrCreate(tx, propertyId, input.guest!).id; // the struct guarantees one of the two
 
         const booking = insertBooking(tx, {
           room,
@@ -479,6 +480,7 @@ export const createBookingService = ({
         }
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.create",
           entity: "booking",
           entityId: booking.id,
@@ -650,6 +652,7 @@ export const createBookingService = ({
           .run();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.updated",
           entity: "booking",
           entityId: bookingId,
@@ -681,7 +684,7 @@ export const createBookingService = ({
         const guest = tx
           .select()
           .from(guests)
-          .where(eq(guests.id, guestId))
+          .where(and(eq(guests.id, guestId), eq(guests.propertyId, propertyId)))
           .get();
         if (!guest) throw new NotFoundError("Guest");
         if (guest.id === booking.guestId) {
@@ -709,6 +712,7 @@ export const createBookingService = ({
         tx.insert(additionalGuests).values({ bookingId, guestId }).run();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.guest_added",
           entity: "booking",
           entityId: bookingId,
@@ -743,6 +747,7 @@ export const createBookingService = ({
           .run();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.guest_removed",
           entity: "booking",
           entityId: bookingId,
@@ -795,6 +800,7 @@ export const createBookingService = ({
           .run();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.service_added",
           entity: "booking",
           entityId: bookingId,
@@ -827,6 +833,7 @@ export const createBookingService = ({
         tx.delete(serviceBookings).where(eq(serviceBookings.id, lineId)).run();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "booking.service_removed",
           entity: "booking",
           entityId: bookingId,
@@ -873,6 +880,7 @@ export const createBookingService = ({
         });
         audit.log(tx, {
           actor,
+          propertyId,
           action: "payment.record",
           entity: "payment",
           entityId: payment.id,
@@ -903,6 +911,7 @@ export const createBookingService = ({
         const payment = billing.review(tx, paymentId, input);
         audit.log(tx, {
           actor,
+          propertyId,
           action: `payment.${input.decision}`,
           entity: "payment",
           entityId: paymentId,
@@ -960,7 +969,12 @@ export const createBookingService = ({
             "No rooms of this type are available for those dates",
           );
 
-        const guestId = guest.forOnlineBooking(tx, actor.userId, input.guest);
+        const guestId = guest.forOnlineBooking(
+          tx,
+          property.id,
+          actor.userId,
+          input.guest,
+        );
         const booking = insertBooking(tx, {
           room,
           roomType,
@@ -978,6 +992,7 @@ export const createBookingService = ({
         });
         audit.log(tx, {
           actor,
+          propertyId: property.id,
           action: "booking.create_online",
           entity: "booking",
           entityId: booking.id,
@@ -1112,6 +1127,7 @@ export const createBookingService = ({
         });
         audit.log(tx, {
           actor,
+          propertyId: room.propertyId,
           action: "payment.proof_submitted",
           entity: "payment",
           entityId: payment.id,
@@ -1173,15 +1189,22 @@ export const createBookingService = ({
               lt(bookings.holdExpiresAt, clock.now()),
             ),
           )
-          .returning({ id: bookings.id })
+          .returning({ id: bookings.id, roomId: bookings.roomId })
           .all();
-        for (const b of expired)
+        for (const b of expired) {
+          const room = tx
+            .select({ propertyId: rooms.propertyId })
+            .from(rooms)
+            .where(eq(rooms.id, b.roomId))
+            .get();
           audit.log(tx, {
             actor: SYSTEM,
+            propertyId: room?.propertyId ?? null,
             action: "booking.hold_expired",
             entity: "booking",
             entityId: b.id,
           });
+        }
         return expired.length;
       }, IMMEDIATE);
     },

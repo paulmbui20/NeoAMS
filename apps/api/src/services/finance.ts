@@ -14,14 +14,27 @@ import {
 export const createFinanceService = ({ db }: { db: Db }) => {
   /* ------------------------------------------------------ expense categories */
 
-  const listCategories = () =>
-    db.select().from(expenseCategories).orderBy(expenseCategories.name).all();
+  const listCategories = (propertyId: number) =>
+    db
+      .select()
+      .from(expenseCategories)
+      .where(eq(expenseCategories.propertyId, propertyId))
+      .orderBy(expenseCategories.name)
+      .all();
 
-  const createCategory = (input: { name: string; description?: string }) => {
+  const createCategory = (
+    propertyId: number,
+    input: { name: string; description?: string },
+  ) => {
     const existing = db
       .select()
       .from(expenseCategories)
-      .where(eq(expenseCategories.name, input.name))
+      .where(
+        and(
+          eq(expenseCategories.propertyId, propertyId),
+          eq(expenseCategories.name, input.name),
+        ),
+      )
       .get();
     if (existing) {
       throw new ConflictError(
@@ -29,32 +42,43 @@ export const createFinanceService = ({ db }: { db: Db }) => {
         "That expense category already exists",
       );
     }
-    return db.insert(expenseCategories).values(input).returning().get();
+    return db
+      .insert(expenseCategories)
+      .values({ ...input, propertyId })
+      .returning()
+      .get();
   };
 
-  const getCategory = (id: number) => {
+  const getCategory = (propertyId: number, id: number) => {
     const row = db
       .select()
       .from(expenseCategories)
-      .where(eq(expenseCategories.id, id))
+      .where(
+        and(
+          eq(expenseCategories.id, id),
+          eq(expenseCategories.propertyId, propertyId),
+        ),
+      )
       .get();
     if (!row) throw new NotFoundError("Expense category");
     return row;
   };
 
   const updateCategory = (
+    propertyId: number,
     id: number,
     patch: { name?: string; description?: string | null },
   ) => {
     if (Object.keys(patch).length === 0)
       throw new ValidationError("Nothing to update");
-    getCategory(id);
+    getCategory(propertyId, id);
     if (patch.name) {
       const duplicate = db
         .select({ id: expenseCategories.id })
         .from(expenseCategories)
         .where(
           and(
+            eq(expenseCategories.propertyId, propertyId),
             eq(expenseCategories.name, patch.name),
             sql`${expenseCategories.id} <> ${id}`,
           ),
@@ -69,19 +93,26 @@ export const createFinanceService = ({ db }: { db: Db }) => {
     }
     db.update(expenseCategories)
       .set(patch)
-      .where(eq(expenseCategories.id, id))
+      .where(
+        and(
+          eq(expenseCategories.id, id),
+          eq(expenseCategories.propertyId, propertyId),
+        ),
+      )
       .run();
-    return getCategory(id);
+    return getCategory(propertyId, id);
   };
 
-  const deleteCategory = (id: number) => {
-    const category = getCategory(id);
+  const deleteCategory = (propertyId: number, id: number) => {
+    const category = getCategory(propertyId, id);
     const used = db
       .select({
         count: sql<number>`count(*)`,
       })
       .from(expenses)
-      .where(eq(expenses.categoryId, id))
+      .where(
+        and(eq(expenses.categoryId, id), eq(expenses.propertyId, propertyId)),
+      )
       .get()!.count;
     if (used > 0) {
       throw new ConflictError(
@@ -89,7 +120,14 @@ export const createFinanceService = ({ db }: { db: Db }) => {
         "This category is used by existing expenses and cannot be deleted",
       );
     }
-    db.delete(expenseCategories).where(eq(expenseCategories.id, id)).run();
+    db.delete(expenseCategories)
+      .where(
+        and(
+          eq(expenseCategories.id, id),
+          eq(expenseCategories.propertyId, propertyId),
+        ),
+      )
+      .run();
     return { deleted: true, category };
   };
 
@@ -129,7 +167,10 @@ export const createFinanceService = ({ db }: { db: Db }) => {
       .from(expenses)
       .innerJoin(
         expenseCategories,
-        eq(expenseCategories.id, expenses.categoryId),
+        and(
+          eq(expenseCategories.id, expenses.categoryId),
+          eq(expenseCategories.propertyId, expenses.propertyId),
+        ),
       )
       .where(where)
       .orderBy(desc(expenses.expenseDate), desc(expenses.id))
@@ -172,8 +213,9 @@ export const createFinanceService = ({ db }: { db: Db }) => {
       notes?: string;
     },
     recordedBy: string | null,
-  ) =>
-    db
+  ) => {
+    getCategory(propertyId, input.categoryId);
+    return db
       .insert(expenses)
       .values({
         propertyId,
@@ -188,6 +230,7 @@ export const createFinanceService = ({ db }: { db: Db }) => {
       })
       .returning()
       .get();
+  };
 
   const updateExpense = (
     propertyId: number,
@@ -195,7 +238,13 @@ export const createFinanceService = ({ db }: { db: Db }) => {
     patch: Partial<Record<string, unknown>>,
   ) => {
     getExpense(propertyId, id);
-    db.update(expenses).set(patch).where(eq(expenses.id, id)).run();
+    if (patch.categoryId !== undefined) {
+      getCategory(propertyId, patch.categoryId as number);
+    }
+    db.update(expenses)
+      .set(patch)
+      .where(and(eq(expenses.id, id), eq(expenses.propertyId, propertyId)))
+      .run();
     return getExpense(propertyId, id);
   };
 

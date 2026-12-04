@@ -80,11 +80,18 @@ export const propertyImages = sqliteTable(
   ],
 );
 
-export const amenities = sqliteTable("amenities", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  name: text("name").notNull().unique(), // "WiFi", "Parking", "Pool", ...
-  icon: text("icon"),
-});
+export const amenities = sqliteTable(
+  "amenities",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    name: text("name").notNull(), // "WiFi", "Parking", "Pool", ...
+    icon: text("icon"),
+  },
+  (t) => [uniqueIndex("amenities_property_name_uq").on(t.propertyId, t.name)],
+);
 
 export const propertyAmenities = sqliteTable(
   "property_amenities",

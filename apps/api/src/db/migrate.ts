@@ -31,5 +31,16 @@ export function runMigrations(db: Db, folder = migrationsFolder()): void {
       `The migrations folder is missing (looked in ${folder}). The API cannot start without its schema.`,
     );
   }
-  migrate(db, { migrationsFolder: folder });
+  db.$client.run("PRAGMA foreign_keys = OFF");
+  try {
+    migrate(db, { migrationsFolder: folder });
+  } finally {
+    db.$client.run("PRAGMA foreign_keys = ON");
+  }
+  const violations = db.$client.query("PRAGMA foreign_key_check").all();
+  if (violations.length > 0) {
+    throw new Error(
+      `Database migrations left ${violations.length} foreign-key violation(s).`,
+    );
+  }
 }

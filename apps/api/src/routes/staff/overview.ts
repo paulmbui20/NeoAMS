@@ -22,9 +22,10 @@ export const staffOverviewRoutes =
       return overview.activity(propertyId, new Date());
     });
 
-    /** The audit trail. Owner-level only. */
+    /** The audit trail. Owner-level only, scoped to this property. */
     app.get("/audit-logs", { preHandler: can("audit:read") }, async (req) => {
+      const { propertyId } = parse(PropertyParams, req.params);
       const filter = parse(AuditLogQuery, req.query);
-      return oversight.list(filter);
+      return oversight.list({ ...filter, propertyId });
     });
   };

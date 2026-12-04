@@ -12,12 +12,14 @@ export const createAuditService = () => ({
       action: string;
       entity: string;
       entityId: number | string;
+      propertyId?: number | null;
       before?: unknown;
       after?: unknown;
     },
   ) {
     c.insert(auditLogs)
       .values({
+        propertyId: e.propertyId ?? null,
         userId: e.actor.userId,
         action: e.action,
         entity: e.entity,

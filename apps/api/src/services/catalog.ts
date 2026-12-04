@@ -134,12 +134,31 @@ export const createCatalogService = ({ db }: { db: Db }) => {
   };
 
   /** Replace the amenity set of a room type with exactly the ids given. */
+  const assertAmenitiesBelong = (propertyId: number, amenityIds: number[]) => {
+    const unique = [...new Set(amenityIds)];
+    if (unique.length === 0) return;
+    const found = db
+      .select({ id: amenities.id })
+      .from(amenities)
+      .where(
+        and(
+          eq(amenities.propertyId, propertyId),
+          inArray(amenities.id, unique),
+        ),
+      )
+      .all();
+    if (found.length !== unique.length) {
+      throw new NotFoundError("Amenity");
+    }
+  };
+
   const setRoomTypeAmenities = (
     propertyId: number,
     id: number,
     amenityIds: number[],
   ) => {
     getRoomType(propertyId, id);
+    assertAmenitiesBelong(propertyId, amenityIds);
     return db.transaction((tx) => {
       tx.delete(roomTypeAmenities)
         .where(eq(roomTypeAmenities.roomTypeId, id))
@@ -285,40 +304,66 @@ export const createCatalogService = ({ db }: { db: Db }) => {
 
   /* ------------------------------------------------------------ amenities */
 
-  const listAmenities = () =>
-    db.select().from(amenities).orderBy(amenities.name).all();
+  const listAmenities = (propertyId: number) =>
+    db
+      .select()
+      .from(amenities)
+      .where(eq(amenities.propertyId, propertyId))
+      .orderBy(amenities.name)
+      .all();
 
-  const createAmenity = (input: { name: string; icon?: string }) => {
+  const createAmenity = (
+    propertyId: number,
+    input: { name: string; icon?: string },
+  ) => {
     const existing = db
       .select()
       .from(amenities)
-      .where(eq(amenities.name, input.name))
+      .where(
+        and(
+          eq(amenities.propertyId, propertyId),
+          eq(amenities.name, input.name),
+        ),
+      )
       .get();
     if (existing) {
       throw new ConflictError("AMENITY_EXISTS", "That amenity already exists");
     }
-    return db.insert(amenities).values(input).returning().get();
+    return db
+      .insert(amenities)
+      .values({ ...input, propertyId })
+      .returning()
+      .get();
   };
 
-  const getAmenity = (id: number) => {
-    const row = db.select().from(amenities).where(eq(amenities.id, id)).get();
+  const getAmenity = (propertyId: number, id: number) => {
+    const row = db
+      .select()
+      .from(amenities)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .get();
     if (!row) throw new NotFoundError("Amenity");
     return row;
   };
 
   const updateAmenity = (
+    propertyId: number,
     id: number,
     patch: { name?: string; icon?: string | null },
   ) => {
     if (Object.keys(patch).length === 0)
       throw new ConflictError("EMPTY_UPDATE", "Nothing to update");
-    getAmenity(id);
+    getAmenity(propertyId, id);
     if (patch.name) {
       const duplicate = db
         .select({ id: amenities.id })
         .from(amenities)
         .where(
-          and(eq(amenities.name, patch.name), sql`${amenities.id} <> ${id}`),
+          and(
+            eq(amenities.propertyId, propertyId),
+            eq(amenities.name, patch.name),
+            sql`${amenities.id} <> ${id}`,
+          ),
         )
         .get();
       if (duplicate) {
@@ -328,12 +373,15 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         );
       }
     }
-    db.update(amenities).set(patch).where(eq(amenities.id, id)).run();
-    return getAmenity(id);
+    db.update(amenities)
+      .set(patch)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .run();
+    return getAmenity(propertyId, id);
   };
 
-  const deleteAmenity = (id: number) => {
-    const amenity = getAmenity(id);
+  const deleteAmenity = (propertyId: number, id: number) => {
+    const amenity = getAmenity(propertyId, id);
     const propertyUseCount = db
       .select({ count: sql<number>`count(*)` })
       .from(propertyAmenities)
@@ -350,7 +398,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         "Remove this amenity from properties and room types before deleting it",
       );
     }
-    db.delete(amenities).where(eq(amenities.id, id)).run();
+    db.delete(amenities)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .run();
     return { deleted: true, amenity };
   };
 
@@ -362,8 +412,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .all()
       .map((r) => r.amenityId);
 
-  const setPropertyAmenities = (propertyId: number, amenityIds: number[]) =>
-    db.transaction((tx) => {
+  const setPropertyAmenities = (propertyId: number, amenityIds: number[]) => {
+    assertAmenitiesBelong(propertyId, amenityIds);
+    return db.transaction((tx) => {
       tx.delete(propertyAmenities)
         .where(eq(propertyAmenities.propertyId, propertyId))
         .run();
@@ -374,6 +425,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       }
       return amenityIds;
     });
+  };
 
   /* -------------------------------------------------------------- services */
 
