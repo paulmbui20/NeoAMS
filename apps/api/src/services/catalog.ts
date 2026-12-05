@@ -516,7 +516,11 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     return match[1];
   };
 
-  const recordPropertyUpload = (propertyId: number, filename: string) => {
+  const recordPropertyUpload = (
+    propertyId: number,
+    filename: string,
+    isReady = true,
+  ) => {
     const property = db
       .select({ id: properties.id })
       .from(properties)
@@ -525,9 +529,36 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     if (!property) throw new NotFoundError("Property");
     return db
       .insert(propertyUploads)
-      .values({ propertyId, filename })
+      .values({ propertyId, filename, isReady })
       .returning()
       .get();
+  };
+
+  const listPropertyUploads = (propertyId: number) =>
+    db
+      .select({
+        filename: propertyUploads.filename,
+        isReady: propertyUploads.isReady,
+        createdAt: propertyUploads.createdAt,
+      })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.propertyId, propertyId))
+      .orderBy(desc(propertyUploads.createdAt), propertyUploads.filename)
+      .all();
+
+  const markPropertyUploadReady = (propertyId: number, filename: string) => {
+    const updated = db
+      .update(propertyUploads)
+      .set({ isReady: true })
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .returning({ id: propertyUploads.id })
+      .get();
+    if (!updated) throw new NotFoundError("Image upload");
   };
 
   const ownsPropertyUpload = (propertyId: number, filename: string) =>
@@ -558,6 +589,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
           and(
             eq(propertyUploads.propertyId, propertyId),
             eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isReady, true),
           ),
         )
         .get();
@@ -653,6 +685,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
           and(
             eq(propertyUploads.propertyId, propertyId),
             eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isReady, true),
           ),
         )
         .get();
@@ -751,21 +784,26 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       );
     }
     const owners = db
-      .select({ propertyId: propertyUploads.propertyId })
+      .select({
+        propertyId: propertyUploads.propertyId,
+        isReady: propertyUploads.isReady,
+      })
       .from(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
-      .all()
-      .map(({ propertyId: ownerId }) => ownerId);
+      .all();
     db.delete(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
       .run();
     return owners;
   };
 
-  const restorePropertyUploads = (filename: string, propertyIds: number[]) => {
-    if (propertyIds.length === 0) return;
+  const restorePropertyUploads = (
+    filename: string,
+    owners: Array<{ propertyId: number; isReady: boolean }>,
+  ) => {
+    if (owners.length === 0) return;
     db.insert(propertyUploads)
-      .values(propertyIds.map((propertyId) => ({ propertyId, filename })))
+      .values(owners.map((owner) => ({ ...owner, filename })))
       .onConflictDoNothing()
       .run();
   };
@@ -773,11 +811,13 @@ export const createCatalogService = ({ db }: { db: Db }) => {
   const cleanupUnusedImageUpload = (filename: string) => {
     if (isImageReferenced(`/uploads/${filename}`)) return null;
     const owners = db
-      .select({ propertyId: propertyUploads.propertyId })
+      .select({
+        propertyId: propertyUploads.propertyId,
+        isReady: propertyUploads.isReady,
+      })
       .from(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
-      .all()
-      .map(({ propertyId }) => propertyId);
+      .all();
     db.delete(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
       .run();
@@ -812,6 +852,8 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     archiveService,
     listPropertyImages,
     recordPropertyUpload,
+    listPropertyUploads,
+    markPropertyUploadReady,
     ownsPropertyUpload,
     deletePropertyUpload,
     restorePropertyUploads,

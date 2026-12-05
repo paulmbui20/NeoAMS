@@ -311,6 +311,106 @@ describe("uploads", () => {
     expect(removed.statusCode).toBe(404);
   });
 
+  it("does not write image bytes if ownership reservation fails", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "reservation.png",
+      "image/png",
+    );
+    const catalog = ctx.services.catalog;
+    const storage = ctx.container.storage;
+    const originalRecord = catalog.recordPropertyUpload;
+    const originalSave = storage.save;
+    let saveAttempted = false;
+    catalog.recordPropertyUpload = () => {
+      throw new Error("database unavailable");
+    };
+    storage.save = async () => {
+      saveAttempted = true;
+      throw new Error("unexpected storage write");
+    };
+    try {
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(response.statusCode).toBe(500);
+    } finally {
+      catalog.recordPropertyUpload = originalRecord;
+      storage.save = originalSave;
+    }
+    expect(saveAttempted).toBe(false);
+  });
+
+  it("lists a pending upload for recovery after write and unlink failures", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "pending.png",
+      "image/png",
+    );
+    const storage = ctx.container.storage;
+    const originalSave = storage.save.bind(storage);
+    const originalDelete = storage.delete;
+    let filename = "";
+    storage.save = async (buffer, image, requestedFilename) => {
+      filename = requestedFilename;
+      await originalSave(buffer, image, requestedFilename);
+      throw new Error("storage write failed after writing");
+    };
+    storage.delete = async () => {
+      throw new Error("storage cleanup unavailable");
+    };
+    try {
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(response.statusCode).toBe(500);
+    } finally {
+      storage.save = originalSave;
+      storage.delete = originalDelete;
+    }
+
+    const listed = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(
+      listed
+        .json()
+        .data.find(
+          (upload: { filename: string }) => upload.filename === filename,
+        )?.isReady,
+    ).toBe(false);
+    const pendingPropertyAttachment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: `/uploads/${filename}` },
+    });
+    expect(pendingPropertyAttachment.statusCode).toBe(404);
+    const pendingRoomTypeAttachment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/room-types/${roomTypeId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: `/uploads/${filename}` },
+    });
+    expect(pendingRoomTypeAttachment.statusCode).toBe(404);
+
+    const retriedDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(retriedDelete.statusCode).toBe(204);
+  });
+
   it("preserves upload ownership when storage deletion fails", async () => {
     const { payload, headers } = multipart(PNG_BYTES, "retry.png", "image/png");
     const uploaded = await ctx.app.inject({
@@ -400,6 +500,66 @@ describe("uploads", () => {
       headers: { cookie },
     });
     expect(retriedDelete.statusCode).toBe(204);
+  });
+
+  it("preserves room-type upload ownership when image cleanup fails", async () => {
+    const newRoomType = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/room-types`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Disposable Room Type", pricePerNightCents: 10000 },
+    });
+    expect(newRoomType.statusCode).toBe(201);
+    const roomTypeToDelete = newRoomType.json();
+
+    const uploads: Array<{ filename: string }> = [];
+    for (const name of ["room-one.png", "room-two.png"]) {
+      const { payload, headers } = multipart(PNG_BYTES, name, "image/png");
+      const uploaded = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(uploaded.statusCode).toBe(201);
+      const { filename, url } = uploaded.json();
+      const attached = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/room-types/${roomTypeToDelete.id}/images`,
+        headers: { cookie, "content-type": "application/json" },
+        payload: { imageUrl: url },
+      });
+      expect(attached.statusCode).toBe(201);
+      uploads.push({ filename });
+    }
+
+    const storage = ctx.container.storage;
+    const originalDelete = storage.delete;
+    storage.delete = async () => {
+      throw new Error("storage unavailable");
+    };
+    try {
+      const failedDeletion = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/room-types/${roomTypeToDelete.id}`,
+        headers: { cookie },
+      });
+      expect(failedDeletion.statusCode).toBe(500);
+    } finally {
+      storage.delete = originalDelete;
+    }
+
+    for (const upload of uploads) {
+      expect(
+        ctx.services.catalog.ownsPropertyUpload(propertyId, upload.filename),
+      ).toBe(true);
+      const retriedDelete = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/uploads/${upload.filename}`,
+        headers: { cookie },
+      });
+      expect(retriedDelete.statusCode).toBe(204);
+    }
   });
 
   it("serves the stored image with the right type", async () => {

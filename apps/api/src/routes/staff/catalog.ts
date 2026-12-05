@@ -77,8 +77,14 @@ export const staffCatalogRoutes =
         const result = catalog.deleteRoomType(propertyId, id);
         for (const imageUrl of result.imageUrls) {
           const filename = imageUrl.replace("/uploads/", "");
-          if (catalog.cleanupUnusedImageUpload(filename)) {
-            await storage.delete(filename);
+          const owners = catalog.cleanupUnusedImageUpload(filename);
+          if (owners) {
+            try {
+              await storage.delete(filename);
+            } catch (error) {
+              catalog.restorePropertyUploads(filename, owners);
+              throw error;
+            }
           }
         }
         return { deleted: true, roomType: result.roomType };

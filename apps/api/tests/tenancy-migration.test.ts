@@ -100,6 +100,10 @@ describe("property tenancy data migration", () => {
          (2, 1, 'LEGACY-USER-A', 'confirmed', 10000, 0, 1800000000000, 1800086400000)`,
     ).run();
     db.query(
+      `INSERT INTO guests (first_name, last_name, phone)
+       VALUES ('Unassigned', 'Legacy', '+254700000077')`,
+    ).run();
+    db.query(
       `INSERT INTO audit_logs (action, entity, entity_id)
        VALUES ('booking.create', 'booking', '1')`,
     ).run();
@@ -158,6 +162,17 @@ describe("property tenancy data migration", () => {
         id_number: "ID-1",
       },
     ]);
+  });
+
+  it("preserves booking-less legacy desk guests as explicitly unassigned", () => {
+    const row = db
+      .query(
+        `SELECT property_id, user_id
+         FROM guests
+         WHERE first_name = 'Unassigned' AND last_name = 'Legacy'`,
+      )
+      .get() as { property_id: number | null; user_id: string | null };
+    expect(row).toEqual({ property_id: null, user_id: null });
   });
 
   it("preserves an unscoped personal profile and excludes staff-only identity fields", () => {

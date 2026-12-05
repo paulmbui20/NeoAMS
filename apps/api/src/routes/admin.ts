@@ -61,6 +61,28 @@ export const adminRoutes =
       return admin.updateProperty(id, patch);
     });
 
+    app.get(
+      "/legacy-desk-guests",
+      { preHandler: requireAdmin },
+      async (req) => {
+        const { limit, offset } = parse(PageQuery, req.query);
+        return admin.listLegacyDeskGuests({ limit, offset });
+      },
+    );
+
+    app.post(
+      "/legacy-desk-guests/:id/assign",
+      { preHandler: requireAdmin },
+      async (req) => {
+        const { id } = parse(SingleIdParams, req.params);
+        const { propertyId } = parse(
+          s.object({ propertyId: s.integer() }),
+          req.body,
+        );
+        return admin.assignLegacyDeskGuest(id, propertyId);
+      },
+    );
+
     /* -------------------------------------------------------------- users */
 
     app.get("/users", { preHandler: requireAdmin }, async (req) => {

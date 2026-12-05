@@ -1,6 +1,7 @@
 // tests/admin.test.ts
 // The global administration area: properties and user accounts.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { eq } from "drizzle-orm";
 import {
   assignStaff,
   createTestCtx,
@@ -10,7 +11,7 @@ import {
   type TestCtx,
 } from "./helpers";
 import { user } from "../src/db/schema/auth";
-import { propertyStaff } from "../src/db/schema";
+import { guests, propertyStaff } from "../src/db/schema";
 
 describe("admin area", () => {
   let ctx: TestCtx;
@@ -127,6 +128,69 @@ describe("admin area", () => {
     const body = res.json();
     expect(body.data.length).toBeGreaterThanOrEqual(2);
     expect(body.meta.total).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lets only global admins assign unresolved legacy desk guests", async () => {
+    const property = seedProperty(ctx, "Legacy Guest Destination");
+    const guest = ctx.db
+      .insert(guests)
+      .values({
+        firstName: "Unassigned",
+        lastName: "Legacy",
+        phone: "+254700000077",
+      })
+      .returning()
+      .get();
+    const staffUser = await createUser(ctx, {
+      email: "legacy-staff@example.com",
+      password: "Test1234#!",
+    });
+    const staffCookie = await signIn(ctx, staffUser.email);
+
+    const forbidden = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie: staffCookie },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const listed = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().data.map((row: { id: number }) => row.id)).toContain(
+      guest.id,
+    );
+
+    const assigned = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/legacy-desk-guests/${guest.id}/assign`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { propertyId: property.property.id },
+    });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json()).toEqual({
+      id: guest.id,
+      propertyId: property.property.id,
+    });
+    expect(
+      ctx.db
+        .select({ propertyId: guests.propertyId })
+        .from(guests)
+        .where(eq(guests.id, guest.id))
+        .get()?.propertyId,
+    ).toBe(property.property.id);
+
+    const noLongerUnassigned = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie },
+    });
+    expect(
+      noLongerUnassigned.json().data.map((row: { id: number }) => row.id),
+    ).not.toContain(guest.id);
   });
 
   it("reads one property", async () => {

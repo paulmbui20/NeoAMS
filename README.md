@@ -188,6 +188,8 @@ http://localhost:3000/reference
 | `/api/v1/me/bookings`                                     | `GET`             | View booking history for authenticated user                                         | Authenticated                            |
 | `/api/v1/admin/properties`                                | `GET`, `POST`     | List or create properties                                                           | Global admin                             |
 | `/api/v1/admin/properties/:id`                            | `GET`, `PATCH`    | Read or update a property                                                           | Global admin                             |
+| `/api/v1/admin/legacy-desk-guests`                        | `GET`             | List unresolved legacy desk guests for operator assignment                          | Global admin                             |
+| `/api/v1/admin/legacy-desk-guests/:id/assign`             | `POST`            | Assign an unresolved legacy desk guest to a selected property                       | Global admin                             |
 | `/api/v1/admin/users`                                     | `GET`, `POST`     | Search or create accounts                                                           | Global admin                             |
 | `/api/v1/admin/users/:id`                                 | `GET`, `PATCH`    | Read or change an account                                                           | Global admin                             |
 | `/api/v1/public/properties`                               | `GET`             | Paginated active property listings with optional location filters                   | Public                                   |
@@ -212,7 +214,7 @@ http://localhost:3000/reference
 | `/api/v1/properties/:propertyId/expenses`                 | `GET`, `POST`     | Record and list the expenses of the property                                        | Staff (`expense:manage`)                 |
 | `/api/v1/properties/:propertyId/reports/summary`          | `GET`             | Revenue, expenses and net for a period                                              | Staff (`report:read`)                    |
 | `/api/v1/properties/:propertyId/today`                    | `GET`             | Arrivals, departures, in-house and the rooms needing attention                      | Staff (`booking:read`)                   |
-| `/api/v1/properties/:propertyId/uploads`                  | `POST`            | Upload an image for a property                                                      | Property `catalog:manage`                |
+| `/api/v1/properties/:propertyId/uploads`                  | `GET`, `POST`     | List owned uploads or upload an image for a property                                | Property `catalog:manage`                |
 | `/api/v1/properties/:propertyId/uploads/:filename`        | `DELETE`          | Delete an unused image belonging to that property                                   | Property `catalog:manage`                |
 | `/api/v1/uploads/:filename`                               | `GET`             | Serve a public image for listing pages                                              | Public                                   |
 

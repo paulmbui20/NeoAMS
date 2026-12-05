@@ -88,6 +88,7 @@ export const propertyUploads = sqliteTable(
       .notNull()
       .references(() => properties.id, { onDelete: "cascade" }),
     filename: text("filename").notNull(),
+    isReady: integer("is_ready", { mode: "boolean" }).notNull().default(true),
     ...timestamps(),
   },
   (t) => [

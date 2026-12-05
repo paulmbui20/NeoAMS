@@ -1,0 +1,1 @@
+ALTER TABLE `property_uploads` ADD `is_ready` integer DEFAULT true NOT NULL;
