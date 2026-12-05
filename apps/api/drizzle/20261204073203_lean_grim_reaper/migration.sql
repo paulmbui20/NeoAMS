@@ -1,3 +1,8 @@
+-- Upgrade guidance:
+-- Before applying this migration, finish pending image attachments for all
+-- property and room-type image records. Re-upload files left pending afterward.
+-- Ownership is recovered only from attached property/room-type records; filenames
+-- alone are never sufficient to assign an upload to a property.
 CREATE TABLE `property_uploads` (
 	`id` integer PRIMARY KEY AUTOINCREMENT,
 	`property_id` integer NOT NULL,

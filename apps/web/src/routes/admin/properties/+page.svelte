@@ -96,6 +96,9 @@
     step: 1,
   });
   let ownerUserSearch = $state("");
+  let ownerAccountSearchResults = $state<Account[]>([]);
+  let ownerAccountSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  let ownerAccountSearchGeneration = 0;
   let propertyBusy = $state(false);
   let propertyErrors = $state<Record<string, string>>({});
   let hasRestoredDraft = $state(false);
@@ -123,6 +126,7 @@
   let ownerManagementLoading = $state(false);
   let ownerManagementBusy = $state(false);
   let ownerManagementError = $state<string | null>(null);
+  let ownerRosterGeneration = 0;
 
   async function load() {
     loading = true;
@@ -385,25 +389,46 @@
   }
 
   async function loadPropertyRoster() {
-    if (!ownerManagementProperty) return;
+    const property = ownerManagementProperty;
+    if (!property) return;
+    const generation = ++ownerRosterGeneration;
     ownerManagementLoading = true;
     ownerManagementError = null;
     try {
       const result = await api.get<{ data: PropertyStaff[] }>(
-        `/properties/${ownerManagementProperty.id}/staff`,
+        `/properties/${property.id}/staff`,
       );
+      if (
+        generation !== ownerRosterGeneration ||
+        ownerManagementProperty?.id !== property.id
+      )
+        return;
       propertyRoster = result.data;
     } catch (err) {
+      if (
+        generation !== ownerRosterGeneration ||
+        ownerManagementProperty?.id !== property.id
+      )
+        return;
       ownerManagementError =
         err instanceof ApiError
           ? err.message
           : "The property owners could not be loaded.";
     } finally {
-      ownerManagementLoading = false;
+      if (
+        generation === ownerRosterGeneration &&
+        ownerManagementProperty?.id === property.id
+      ) {
+        ownerManagementLoading = false;
+      }
     }
   }
 
   function openOwnerManagement(property: Property) {
+    ++ownerRosterGeneration;
+    ++ownerAccountSearchGeneration;
+    ownerUserSearch = "";
+    ownerAccountSearchResults = [];
     ownerManagementProperty = property;
     propertyRoster = [];
     selectedOwnerId = "";
@@ -413,6 +438,10 @@
 
   function closeOwnerManagement() {
     if (ownerManagementBusy) return;
+    ++ownerRosterGeneration;
+    ++ownerAccountSearchGeneration;
+    ownerUserSearch = "";
+    ownerAccountSearchResults = [];
     ownerManagementProperty = null;
     propertyRoster = [];
     selectedOwnerId = "";
@@ -483,14 +512,32 @@
     await load();
   });
 
+  function queueOwnerAccountSearch() {
+    if (ownerAccountSearchTimer) clearTimeout(ownerAccountSearchTimer);
+    const generation = ++ownerAccountSearchGeneration;
+    const query = ownerUserSearch.trim();
+    if (!query) {
+      ownerAccountSearchResults = [];
+      return;
+    }
+    ownerAccountSearchTimer = setTimeout(async () => {
+      try {
+        const result = await api.get<{ data: Account[] }>("/admin/users", {
+          query: { q: query, limit: 100, offset: 0 },
+        });
+        if (generation === ownerAccountSearchGeneration) {
+          ownerAccountSearchResults = result.data;
+        }
+      } catch {
+        if (generation === ownerAccountSearchGeneration) {
+          ownerAccountSearchResults = [];
+        }
+      }
+    }, 250);
+  }
+
   const filteredAccountsForOwner = $derived(
-    accounts.filter((a) => {
-      if (!ownerUserSearch.trim()) return true;
-      const q = ownerUserSearch.toLowerCase();
-      return (
-        a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q)
-      );
-    }),
+    ownerUserSearch.trim() ? ownerAccountSearchResults : accounts,
   );
 
   const selectedOwnerAccount = $derived(
@@ -500,8 +547,11 @@
   const propertyOwners = $derived(
     propertyRoster.filter((member) => member.role === "owner"),
   );
+  const ownerAccountChoices = $derived(
+    ownerUserSearch.trim() ? ownerAccountSearchResults : accounts,
+  );
   const assignableOwnerAccounts = $derived(
-    accounts.filter(
+    ownerAccountChoices.filter(
       (account) => !propertyOwners.some((owner) => owner.userId === account.id),
     ),
   );
@@ -733,6 +783,7 @@
                     class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
                     placeholder="Filter users by name or email…"
                     bind:value={ownerUserSearch}
+                    oninput={() => queueOwnerAccountSearch()}
                   />
                 </div>
 
@@ -1251,6 +1302,16 @@
       </div>
 
       <div class="space-y-3 border-t border-line pt-4">
+        <div class="relative">
+          <Search class="absolute left-2.5 top-2.5 size-4 text-ink-muted" />
+          <input
+            type="text"
+            class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
+            placeholder="Search accounts by name or email…"
+            bind:value={ownerUserSearch}
+            oninput={() => queueOwnerAccountSearch()}
+          />
+        </div>
         <Field label="Add an owner">
           {#snippet children({ id, describedBy })}
             <select

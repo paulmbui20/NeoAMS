@@ -9,7 +9,7 @@
     "test": "bun test",
     "check": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "bun src/db/migrate-cli.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },

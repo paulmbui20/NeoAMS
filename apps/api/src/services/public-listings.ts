@@ -20,6 +20,11 @@ export type PublicPropertyQuery = {
   town?: string;
 };
 
+const publicImageUrl = (storedUrl: string) =>
+  storedUrl.startsWith("/uploads/")
+    ? `/api/v1/uploads/${storedUrl.slice("/uploads/".length)}`
+    : storedUrl;
+
 export const createPublicListingService = ({ db }: { db: Db }) => {
   const filters = (query: PublicPropertyQuery) =>
     and(
@@ -78,7 +83,10 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
             town: row.town,
           },
           coverImage: row.coverImageUrl
-            ? { url: row.coverImageUrl, altText: row.coverImageAltText }
+            ? {
+                url: publicImageUrl(row.coverImageUrl),
+                altText: row.coverImageAltText,
+              }
             : null,
         })),
         pagination: { limit: query.limit, offset: query.offset, total },
@@ -244,7 +252,10 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
         },
         checkInTime: property.checkInTime,
         checkOutTime: property.checkOutTime,
-        images: propertyImagesList,
+        images: propertyImagesList.map((image) => ({
+          ...image,
+          url: publicImageUrl(image.url),
+        })),
         amenities: propertyAmenityList,
         services: serviceList,
         roomTypes: types.map((type) => ({
@@ -257,7 +268,11 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           maxOccupancy: type.maxOccupancy,
           bedConfiguration: type.bedConfiguration,
           images: (imagesByType.get(type.id) ?? []).map(
-            ({ url, altText, isPrimary }) => ({ url, altText, isPrimary }),
+            ({ url, altText, isPrimary }) => ({
+              url: publicImageUrl(url),
+              altText,
+              isPrimary,
+            }),
           ),
           amenities: (amenitiesByType.get(type.id) ?? []).map(
             ({ name, icon }) => ({ name, icon }),

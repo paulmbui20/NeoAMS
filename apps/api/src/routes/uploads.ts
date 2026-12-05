@@ -79,7 +79,15 @@ export const uploadRoutes =
           s.type({ filename: s.pattern(s.string(), SAFE_NAME) }),
           req.params,
         );
-        catalog.deletePropertyUpload(propertyId, filename);
+        if (catalog.ownsPropertyUpload(propertyId, filename)) {
+          catalog.deletePropertyUpload(propertyId, filename);
+        } else if (catalog.isImageReferenced(`/uploads/${filename}`)) {
+          throw new ValidationError(
+            "This image is still attached",
+            undefined,
+            "IMAGE_IN_USE",
+          );
+        }
         await storage.delete(filename);
         return reply.code(204).send();
       },

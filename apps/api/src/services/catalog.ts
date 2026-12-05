@@ -791,6 +791,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     archiveService,
     listPropertyImages,
     recordPropertyUpload,
+    ownsPropertyUpload,
     deletePropertyUpload,
     cleanupUnusedImageUpload,
     addPropertyImage,

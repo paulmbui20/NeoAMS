@@ -19,8 +19,8 @@ COPY packages/shared packages/shared
 COPY apps/api apps/api
 
 # The SQLite file and the uploaded images live here, on a volume.
-ENV DB_FILE_NAME=./data/neoams.sqlite \
-    UPLOAD_DIR=./data/uploads \
+ENV DB_FILE_NAME=/data/neoams.sqlite \
+    UPLOAD_DIR=/data/uploads \
     NODE_ENV=production
 
 RUN mkdir -p /data/uploads

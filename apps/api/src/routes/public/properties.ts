@@ -32,7 +32,7 @@ const publicImageSchema = {
   type: "object",
   required: ["url", "altText", "isPrimary"],
   properties: {
-    url: { type: "string", example: "/uploads/property-image.webp" },
+    url: { type: "string", example: "/api/v1/uploads/property-image.webp" },
     altText: nullableStringSchema,
     isPrimary: { type: "boolean" },
   },
@@ -149,7 +149,7 @@ export const publicPropertyRoutes =
                             properties: {
                               url: {
                                 type: "string",
-                                example: "/uploads/property-image.webp",
+                                example: "/api/v1/uploads/property-image.webp",
                               },
                               altText: nullableStringSchema,
                             },

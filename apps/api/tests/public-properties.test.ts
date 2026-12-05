@@ -143,7 +143,7 @@ describe("public property listing API", () => {
           description: null,
           location: { country: "kenya", county: "Mombasa", town: "Nairobi" },
           coverImage: {
-            url: "/uploads/alpha-cover.webp",
+            url: "/api/v1/uploads/alpha-cover.webp",
             altText: "Garden view",
           },
         },
@@ -183,7 +183,7 @@ describe("public property listing API", () => {
     expect(detail).not.toHaveProperty("email");
     expect(detail.images).toEqual([
       {
-        url: "/uploads/alpha-cover.webp",
+        url: "/api/v1/uploads/alpha-cover.webp",
         altText: "Garden view",
         isPrimary: true,
       },
@@ -204,7 +204,7 @@ describe("public property listing API", () => {
       pricePerNightCents: 100_000,
       images: [
         {
-          url: "/uploads/alpha-room.webp",
+          url: "/api/v1/uploads/alpha-room.webp",
           altText: "Standard room",
           isPrimary: true,
         },

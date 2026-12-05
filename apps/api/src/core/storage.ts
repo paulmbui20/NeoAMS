@@ -41,8 +41,9 @@ export class LocalStorage implements StorageProvider {
   async delete(filename: string): Promise<void> {
     try {
       await unlink(join(this.uploadDir, filename));
-    } catch {
-      // Already gone. Deleting an image should never fail the request.
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") throw error;
     }
   }
 

@@ -9,7 +9,8 @@ SET property_id = (
 	SELECT rooms.property_id
 	FROM bookings
 	INNER JOIN rooms ON rooms.id = bookings.room_id
-	WHERE CAST(bookings.id AS TEXT) = audit_logs.entity_id
+	WHERE bookings.id = CAST(audit_logs.entity_id AS INTEGER)
+		AND CAST(bookings.id AS TEXT) = audit_logs.entity_id
 )
 WHERE audit_logs.property_id IS NULL AND audit_logs.entity = 'booking';--> statement-breakpoint
 UPDATE audit_logs
@@ -18,7 +19,8 @@ SET property_id = (
 	FROM payments
 	INNER JOIN bookings ON bookings.id = payments.booking_id
 	INNER JOIN rooms ON rooms.id = bookings.room_id
-	WHERE CAST(payments.id AS TEXT) = audit_logs.entity_id
+	WHERE payments.id = CAST(audit_logs.entity_id AS INTEGER)
+		AND CAST(payments.id AS TEXT) = audit_logs.entity_id
 )
 WHERE audit_logs.property_id IS NULL AND audit_logs.entity = 'payment';--> statement-breakpoint
 UPDATE audit_logs
@@ -29,6 +31,15 @@ WHERE audit_logs.property_id IS NULL
 		SELECT 1 FROM properties
 		WHERE properties.id = CAST(audit_logs.entity_id AS INTEGER)
 	);--> statement-breakpoint
+UPDATE audit_logs
+SET property_id = (
+	SELECT payment_options.property_id
+	FROM payment_options
+	WHERE payment_options.id = CAST(audit_logs.entity_id AS INTEGER)
+		AND CAST(payment_options.id AS TEXT) = audit_logs.entity_id
+)
+WHERE audit_logs.property_id IS NULL
+	AND audit_logs.entity = 'payment_option';--> statement-breakpoint
 CREATE TEMP TABLE `guest_property_usage` AS
 SELECT bookings.guest_id AS guest_id, rooms.property_id AS property_id
 FROM bookings
@@ -38,6 +49,39 @@ SELECT additional_guests.guest_id AS guest_id, rooms.property_id AS property_id
 FROM additional_guests
 INNER JOIN bookings ON bookings.id = additional_guests.booking_id
 INNER JOIN rooms ON rooms.id = bookings.room_id;--> statement-breakpoint
+INSERT INTO guest_property_usage (guest_id, property_id)
+SELECT guests.id AS guest_id,
+	(SELECT id FROM properties ORDER BY id LIMIT 1) AS property_id
+FROM guests
+WHERE NOT EXISTS (
+	SELECT 1 FROM guest_property_usage
+	WHERE guest_property_usage.guest_id = guests.id
+)
+AND (SELECT count(*) FROM properties) = 1;--> statement-breakpoint
+CREATE TEMP TABLE `guest_personal_map` (
+	`old_guest_id` integer NOT NULL PRIMARY KEY,
+	`personal_guest_id` integer NOT NULL
+);--> statement-breakpoint
+INSERT INTO guest_personal_map(old_guest_id, personal_guest_id)
+SELECT guests.id,
+	(SELECT coalesce(max(id), 0) FROM guests) + row_number() OVER (ORDER BY guests.id)
+FROM guests
+WHERE guests.user_id IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM guest_property_usage
+		WHERE guest_property_usage.guest_id = guests.id
+	);--> statement-breakpoint
+INSERT INTO guests(
+	id, property_id, user_id, first_name, middle_name, last_name, email, phone,
+	country, nationality, id_type, id_number, date_of_birth, gender, address,
+	notes, created_at, updated_at
+)
+SELECT personal.personal_guest_id, NULL, guests.user_id,
+	guests.first_name, guests.middle_name, guests.last_name, guests.email, guests.phone,
+	guests.country, guests.nationality, NULL, NULL, guests.date_of_birth,
+	guests.gender, guests.address, NULL, guests.created_at, guests.updated_at
+FROM guest_personal_map AS personal
+INNER JOIN guests ON guests.id = personal.old_guest_id;--> statement-breakpoint
 CREATE TEMP TABLE `guest_property_map` (
 	`old_guest_id` integer NOT NULL,
 	`property_id` integer NOT NULL,
@@ -67,7 +111,8 @@ SET property_id = (
 	WHERE guest_property_map.old_guest_id = guests.id
 	ORDER BY guest_property_map.property_id
 	LIMIT 1
-)
+),
+user_id = NULL
 WHERE EXISTS (
 	SELECT 1 FROM guest_property_map
 	WHERE guest_property_map.old_guest_id = guests.id
@@ -78,7 +123,7 @@ INSERT INTO guests(
 	notes, created_at, updated_at
 )
 SELECT guest_clone_plan.new_guest_id, guest_clone_plan.property_id,
-	guests.user_id, guests.first_name, guests.middle_name, guests.last_name,
+	NULL, guests.first_name, guests.middle_name, guests.last_name,
 	guests.email, guests.phone, guests.country, guests.nationality, guests.id_type,
 	guests.id_number, guests.date_of_birth, guests.gender, guests.address,
 	guests.notes, guests.created_at, guests.updated_at
@@ -118,7 +163,17 @@ WHERE EXISTS (
 );--> statement-breakpoint
 DROP TABLE guest_clone_plan;--> statement-breakpoint
 DROP TABLE guest_property_map;--> statement-breakpoint
+DROP TABLE guest_personal_map;--> statement-breakpoint
 DROP TABLE guest_property_usage;--> statement-breakpoint
+CREATE TEMP TABLE `tenant_migration_preservation_guard` (
+	`reason` text NOT NULL CHECK (`reason` = '')
+);--> statement-breakpoint
+INSERT INTO tenant_migration_preservation_guard(reason)
+SELECT 'catalog rows require at least one property'
+WHERE (SELECT count(*) FROM properties) = 0
+	AND ((SELECT count(*) FROM amenities) > 0
+		OR (SELECT count(*) FROM expense_categories) > 0);--> statement-breakpoint
+DROP TABLE tenant_migration_preservation_guard;--> statement-breakpoint
 CREATE TEMP TABLE `amenity_property_usage` AS
 SELECT property_amenities.amenity_id AS amenity_id,
 	property_amenities.property_id AS property_id
