@@ -200,7 +200,8 @@ tables are date-filtered and paginated.
 
 - Audit logs record sensitive operational changes and can be filtered by
   date, actor, and entity.
-- Global administration manages properties and user accounts.
+- Global administration manages properties and user accounts, and can explicitly
+  assign booking-less legacy desk guests to a property after operator review.
 - Staff management assigns roles and temporary passwords.
 - Payment methods/instructions are property-specific and owner-managed.
 - The dashboard and finance pages include reactive charts.
@@ -312,17 +313,17 @@ invoices, credit notes, and reports before implementation or production use.
 All staff routes are property-scoped under
 `/api/v1/properties/:propertyId`. Major route groups are:
 
-| Route group                                               | Main capabilities                                                   |
-| --------------------------------------------------------- | ------------------------------------------------------------------- |
-| `/api/auth/*`, `/api/v1/me/*`                             | Sign-in/session, current user, guest profile/history                |
-| `/api/v1/setup/*`, `/api/v1/admin/*`                      | First-run setup, global users and properties                        |
-| `/api/v1/public/*`                                        | Public availability, bookings, lookup, proof, cancellation          |
-| `.../bookings`, `.../availability`                        | Staff booking list/detail/create/edit, transitions, guests/services |
-| `.../payments`, `.../payment-options`                     | Record/review/refund payments and manage payment instructions       |
-| `.../expenses`, `.../expense-categories`, `.../reports/*` | Expense CRUD, categories, summary and trends                        |
-| `.../bookings/:id/receipt`, `.../receipts/verify`         | Staff receipt issue data and signed QR verification                 |
-| `.../today`, `.../activity`, `.../audit-logs`             | Dashboard data and oversight                                        |
-| `/api/v1/uploads/*` and staff image routes                | Image upload, association, and cleanup                              |
+| Route group                                               | Main capabilities                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `/api/auth/*`, `/api/v1/me/*`                             | Sign-in/session, current user, guest profile/history                     |
+| `/api/v1/setup/*`, `/api/v1/admin/*`                      | First-run setup, global users and properties, legacy desk guest recovery |
+| `/api/v1/public/*`                                        | Public availability, bookings, lookup, proof, cancellation               |
+| `.../bookings`, `.../availability`                        | Staff booking list/detail/create/edit, transitions, guests/services      |
+| `.../payments`, `.../payment-options`                     | Record/review/refund payments and manage payment instructions            |
+| `.../expenses`, `.../expense-categories`, `.../reports/*` | Expense CRUD, categories, summary and trends                             |
+| `.../bookings/:id/receipt`, `.../receipts/verify`         | Staff receipt issue data and signed QR verification                      |
+| `.../today`, `.../activity`, `.../audit-logs`             | Dashboard data and oversight                                             |
+| `/api/v1/uploads/*` and staff image routes                | Image upload, association, and cleanup                                   |
 
 Request schemas are shared in `packages/shared`; API authorization and business
 rules are enforced server-side and must not be replaced by client-only checks.

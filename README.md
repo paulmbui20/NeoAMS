@@ -137,23 +137,25 @@ docker compose up -d --build
 The dashboard is a SvelteKit app that talks to the API over one origin, so
 the session cookie needs no special handling.
 
-| Page               | What it is for                                                            |
-| :----------------- | :------------------------------------------------------------------------ |
-| `/setup`           | The first run: it creates the first administrator, and then closes.       |
-| `/login`           | Signing in.                                                               |
-| `/change-password` | Changing one's own password; everybody with a temporary one lands here.   |
-| `/`                | Today: arrivals, departures, the people in house, and the rooms to clean. |
-| `/bookings`        | The bookings of the property, searchable by reference, name or phone.     |
-| `/receipts/verify` | Staff receipt scanner and booking re-entry verification.                  |
-| `/guests`          | The guests, with the stays each of them has made.                         |
-| `/rooms`           | The inventory and the state of every room; housekeeping changes it here.  |
-| `/finance`         | Revenue, expenses, the payments waiting to be checked.                    |
-| `/staff`           | The roster: add somebody, change a role, give a new temporary password.   |
-| `/admin`           | All properties, property owner assignments, and user accounts.            |
+| Page               | What it is for                                                                        |
+| :----------------- | :------------------------------------------------------------------------------------ |
+| `/setup`           | The first run: it creates the first administrator, and then closes.                   |
+| `/login`           | Signing in.                                                                           |
+| `/change-password` | Changing one's own password; everybody with a temporary one lands here.               |
+| `/`                | Today: arrivals, departures, the people in house, and the rooms to clean.             |
+| `/bookings`        | The bookings of the property, searchable by reference, name or phone.                 |
+| `/receipts/verify` | Staff receipt scanner and booking re-entry verification.                              |
+| `/guests`          | The guests, with the stays each of them has made.                                     |
+| `/rooms`           | The inventory and the state of every room; housekeeping changes it here.              |
+| `/finance`         | Revenue, expenses, the payments waiting to be checked.                                |
+| `/staff`           | The roster: add somebody, change a role, give a new temporary password.               |
+| `/admin`           | All properties, property owner assignments, user accounts, and legacy guest recovery. |
 
 The navigation only offers what the person may actually do, so there are no
 dead ends: a receptionist sees Today, Bookings, Guests and Rooms; the
-administrator sees everything.
+administrator sees everything. Under Administration, **Legacy desk guests**
+provides a paginated queue for explicitly assigning unscoped migration records
+to a property.
 
 ### Looking at it with data
 
