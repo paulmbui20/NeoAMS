@@ -520,6 +520,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     propertyId: number,
     filename: string,
     isReady = true,
+    isUploading = false,
   ) => {
     const property = db
       .select({ id: properties.id })
@@ -529,7 +530,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     if (!property) throw new NotFoundError("Property");
     return db
       .insert(propertyUploads)
-      .values({ propertyId, filename, isReady })
+      .values({ propertyId, filename, isReady, isUploading })
       .returning()
       .get();
   };
@@ -539,6 +540,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .select({
         filename: propertyUploads.filename,
         isReady: propertyUploads.isReady,
+        isUploading: propertyUploads.isUploading,
         createdAt: propertyUploads.createdAt,
       })
       .from(propertyUploads)
@@ -549,7 +551,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
   const markPropertyUploadReady = (propertyId: number, filename: string) => {
     const updated = db
       .update(propertyUploads)
-      .set({ isReady: true })
+      .set({ isReady: true, isUploading: false })
       .where(
         and(
           eq(propertyUploads.propertyId, propertyId),
@@ -560,6 +562,46 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .get();
     if (!updated) throw new NotFoundError("Image upload");
   };
+
+  const markPropertyUploadFailed = (propertyId: number, filename: string) => {
+    db.update(propertyUploads)
+      .set({ isUploading: false })
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+          eq(propertyUploads.isReady, false),
+        ),
+      )
+      .run();
+  };
+
+  const isPropertyUploadInProgress = (propertyId: number, filename: string) =>
+    Boolean(
+      db
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isUploading, true),
+          ),
+        )
+        .get(),
+    );
+
+  const resetInterruptedPropertyUploads = () =>
+    db
+      .update(propertyUploads)
+      .set({ isUploading: false })
+      .where(
+        and(
+          eq(propertyUploads.isReady, false),
+          eq(propertyUploads.isUploading, true),
+        ),
+      )
+      .run();
 
   const ownsPropertyUpload = (propertyId: number, filename: string) =>
     Boolean(
@@ -774,27 +816,40 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     );
 
   const deletePropertyUpload = (propertyId: number, filename: string) => {
-    if (!ownsPropertyUpload(propertyId, filename)) {
-      throw new NotFoundError("Image upload");
-    }
+    const owner = db
+      .select({
+        propertyId: propertyUploads.propertyId,
+        isReady: propertyUploads.isReady,
+      })
+      .from(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .get();
+    if (!owner) throw new NotFoundError("Image upload");
     if (isImageReferenced(`/uploads/${filename}`)) {
       throw new ConflictError(
         "IMAGE_IN_USE",
         "This image is attached to a property or room type",
       );
     }
-    const owners = db
-      .select({
-        propertyId: propertyUploads.propertyId,
-        isReady: propertyUploads.isReady,
-      })
+    db.delete(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .run();
+    const remainingOwner = db
+      .select({ id: propertyUploads.id })
       .from(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
-      .all();
-    db.delete(propertyUploads)
-      .where(eq(propertyUploads.filename, filename))
-      .run();
-    return owners;
+      .get();
+    return remainingOwner ? null : [owner];
   };
 
   const restorePropertyUploads = (
@@ -808,20 +863,36 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .run();
   };
 
-  const cleanupUnusedImageUpload = (filename: string) => {
+  const cleanupUnusedImageUpload = (propertyId: number, filename: string) => {
     if (isImageReferenced(`/uploads/${filename}`)) return null;
-    const owners = db
+    const owner = db
       .select({
         propertyId: propertyUploads.propertyId,
         isReady: propertyUploads.isReady,
       })
       .from(propertyUploads)
-      .where(eq(propertyUploads.filename, filename))
-      .all();
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .get();
+    if (!owner) return null;
     db.delete(propertyUploads)
-      .where(eq(propertyUploads.filename, filename))
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
       .run();
-    return owners;
+    const remainingOwner = db
+      .select({ id: propertyUploads.id })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .get();
+    return remainingOwner ? null : [owner];
   };
 
   return {
@@ -854,6 +925,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     recordPropertyUpload,
     listPropertyUploads,
     markPropertyUploadReady,
+    markPropertyUploadFailed,
+    isPropertyUploadInProgress,
+    resetInterruptedPropertyUploads,
     ownsPropertyUpload,
     deletePropertyUpload,
     restorePropertyUploads,

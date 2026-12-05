@@ -61,7 +61,7 @@ export const uploadRoutes =
         }
         const image = assertAllowedImage(buffer);
         const filename = `${randomUUID()}${image.ext}`;
-        catalog.recordPropertyUpload(propertyId, filename, false);
+        catalog.recordPropertyUpload(propertyId, filename, false, true);
         try {
           const saved = await storage.save(buffer, image, filename);
           catalog.markPropertyUploadReady(propertyId, filename);
@@ -71,6 +71,7 @@ export const uploadRoutes =
             await storage.delete(filename);
             catalog.deletePropertyUpload(propertyId, filename);
           } catch (cleanupError) {
+            catalog.markPropertyUploadFailed(propertyId, filename);
             req.log.error(
               { err: cleanupError, filename },
               "Failed to clean up an incomplete image upload",
@@ -99,6 +100,12 @@ export const uploadRoutes =
           s.type({ filename: s.pattern(s.string(), SAFE_NAME) }),
           req.params,
         );
+        if (catalog.isPropertyUploadInProgress(propertyId, filename)) {
+          throw new ConflictError(
+            "UPLOAD_IN_PROGRESS",
+            "This image upload is still in progress",
+          );
+        }
         if (!catalog.ownsPropertyUpload(propertyId, filename)) {
           throw new NotFoundError("Image upload");
         }
@@ -109,11 +116,13 @@ export const uploadRoutes =
           );
         }
         const owners = catalog.deletePropertyUpload(propertyId, filename);
-        try {
-          await storage.delete(filename);
-        } catch (error) {
-          catalog.restorePropertyUploads(filename, owners);
-          throw error;
+        if (owners) {
+          try {
+            await storage.delete(filename);
+          } catch (error) {
+            catalog.restorePropertyUploads(filename, owners);
+            throw error;
+          }
         }
         return reply.code(204).send();
       },

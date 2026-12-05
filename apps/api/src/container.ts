@@ -39,6 +39,7 @@ export function createContainer(
     secret: env.BETTER_AUTH_SECRET,
   });
   const catalog = createCatalogService({ db });
+  catalog.resetInterruptedPropertyUploads();
   const finance = createFinanceService({ db });
   const overview = createOverviewService({ db });
   const oversight = createOversightService({ db });

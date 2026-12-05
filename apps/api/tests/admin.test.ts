@@ -164,6 +164,21 @@ describe("admin area", () => {
       guest.id,
     );
 
+    const staffAssignment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/legacy-desk-guests/${guest.id}/assign`,
+      headers: { cookie: staffCookie, "content-type": "application/json" },
+      payload: { propertyId: property.property.id },
+    });
+    expect(staffAssignment.statusCode).toBe(403);
+    expect(
+      ctx.db
+        .select({ propertyId: guests.propertyId })
+        .from(guests)
+        .where(eq(guests.id, guest.id))
+        .get()?.propertyId,
+    ).toBeNull();
+
     const assigned = await ctx.app.inject({
       method: "POST",
       url: `/api/v1/admin/legacy-desk-guests/${guest.id}/assign`,

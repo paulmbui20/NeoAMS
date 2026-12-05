@@ -60,7 +60,7 @@ export const staffImageRoutes =
         const { propertyId, id } = parse(IdParams, req.params);
         const result = catalog.deletePropertyImage(propertyId, id);
         const filename = result.imageUrl.replace("/uploads/", "");
-        const owners = catalog.cleanupUnusedImageUpload(filename);
+        const owners = catalog.cleanupUnusedImageUpload(propertyId, filename);
         if (owners) {
           try {
             await storage.delete(filename);
@@ -117,7 +117,7 @@ export const staffImageRoutes =
         catalog.getRoomType(propertyId, id);
         const result = catalog.deleteRoomTypeImage(id, imageId);
         const filename = result.imageUrl.replace("/uploads/", "");
-        const owners = catalog.cleanupUnusedImageUpload(filename);
+        const owners = catalog.cleanupUnusedImageUpload(propertyId, filename);
         if (owners) {
           try {
             await storage.delete(filename);
