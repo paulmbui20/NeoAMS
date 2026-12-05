@@ -750,17 +750,38 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         "This image is attached to a property or room type",
       );
     }
+    const owners = db
+      .select({ propertyId: propertyUploads.propertyId })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .all()
+      .map(({ propertyId: ownerId }) => ownerId);
     db.delete(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
+      .run();
+    return owners;
+  };
+
+  const restorePropertyUploads = (filename: string, propertyIds: number[]) => {
+    if (propertyIds.length === 0) return;
+    db.insert(propertyUploads)
+      .values(propertyIds.map((propertyId) => ({ propertyId, filename })))
+      .onConflictDoNothing()
       .run();
   };
 
   const cleanupUnusedImageUpload = (filename: string) => {
-    if (isImageReferenced(`/uploads/${filename}`)) return false;
+    if (isImageReferenced(`/uploads/${filename}`)) return null;
+    const owners = db
+      .select({ propertyId: propertyUploads.propertyId })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .all()
+      .map(({ propertyId }) => propertyId);
     db.delete(propertyUploads)
       .where(eq(propertyUploads.filename, filename))
       .run();
-    return true;
+    return owners;
   };
 
   return {
@@ -793,6 +814,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     recordPropertyUpload,
     ownsPropertyUpload,
     deletePropertyUpload,
+    restorePropertyUploads,
     cleanupUnusedImageUpload,
     addPropertyImage,
     updatePropertyImage,

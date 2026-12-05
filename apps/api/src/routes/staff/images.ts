@@ -60,8 +60,14 @@ export const staffImageRoutes =
         const { propertyId, id } = parse(IdParams, req.params);
         const result = catalog.deletePropertyImage(propertyId, id);
         const filename = result.imageUrl.replace("/uploads/", "");
-        if (catalog.cleanupUnusedImageUpload(filename)) {
-          await storage.delete(filename);
+        const ownerPropertyIds = catalog.cleanupUnusedImageUpload(filename);
+        if (ownerPropertyIds) {
+          try {
+            await storage.delete(filename);
+          } catch (error) {
+            catalog.restorePropertyUploads(filename, ownerPropertyIds);
+            throw error;
+          }
         }
         return result;
       },
@@ -111,8 +117,14 @@ export const staffImageRoutes =
         catalog.getRoomType(propertyId, id);
         const result = catalog.deleteRoomTypeImage(id, imageId);
         const filename = result.imageUrl.replace("/uploads/", "");
-        if (catalog.cleanupUnusedImageUpload(filename)) {
-          await storage.delete(filename);
+        const ownerPropertyIds = catalog.cleanupUnusedImageUpload(filename);
+        if (ownerPropertyIds) {
+          try {
+            await storage.delete(filename);
+          } catch (error) {
+            catalog.restorePropertyUploads(filename, ownerPropertyIds);
+            throw error;
+          }
         }
         return result;
       },

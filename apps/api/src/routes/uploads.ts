@@ -88,8 +88,16 @@ export const uploadRoutes =
             "This image is still attached",
           );
         }
-        catalog.deletePropertyUpload(propertyId, filename);
-        await storage.delete(filename);
+        const ownerPropertyIds = catalog.deletePropertyUpload(
+          propertyId,
+          filename,
+        );
+        try {
+          await storage.delete(filename);
+        } catch (error) {
+          catalog.restorePropertyUploads(filename, ownerPropertyIds);
+          throw error;
+        }
         return reply.code(204).send();
       },
     );
