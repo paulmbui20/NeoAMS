@@ -97,6 +97,7 @@
   });
   let ownerUserSearch = $state("");
   let ownerAccountSearchResults = $state<Account[]>([]);
+  let knownOwnerAccounts = $state<Account[]>([]);
   let ownerAccountSearchTimer: ReturnType<typeof setTimeout> | null = null;
   let ownerAccountSearchGeneration = 0;
   let propertyBusy = $state(false);
@@ -142,6 +143,10 @@
       ]);
       properties = propertyResult.data;
       accounts = userResult.data;
+      knownOwnerAccounts = [...accounts, ...knownOwnerAccounts].filter(
+        (account, index, all) =>
+          all.findIndex((candidate) => candidate.id === account.id) === index,
+      );
     } catch (err) {
       error =
         err instanceof ApiError && err.status === 403
@@ -512,10 +517,11 @@
     await load();
   });
 
-  function queueOwnerAccountSearch() {
+  function queueOwnerAccountSearch(value: string) {
+    ownerUserSearch = value;
     if (ownerAccountSearchTimer) clearTimeout(ownerAccountSearchTimer);
     const generation = ++ownerAccountSearchGeneration;
-    const query = ownerUserSearch.trim();
+    const query = value.trim();
     if (!query) {
       ownerAccountSearchResults = [];
       return;
@@ -527,6 +533,11 @@
         });
         if (generation === ownerAccountSearchGeneration) {
           ownerAccountSearchResults = result.data;
+          knownOwnerAccounts = [...result.data, ...knownOwnerAccounts].filter(
+            (account, index, all) =>
+              all.findIndex((candidate) => candidate.id === account.id) ===
+              index,
+          );
         }
       } catch {
         if (generation === ownerAccountSearchGeneration) {
@@ -541,7 +552,7 @@
   );
 
   const selectedOwnerAccount = $derived(
-    accounts.find((a) => a.id === propertyForm.selectedUserId),
+    knownOwnerAccounts.find((a) => a.id === propertyForm.selectedUserId),
   );
 
   const propertyOwners = $derived(
@@ -783,7 +794,8 @@
                     class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
                     placeholder="Filter users by name or email…"
                     bind:value={ownerUserSearch}
-                    oninput={() => queueOwnerAccountSearch()}
+                    oninput={(event) =>
+                      queueOwnerAccountSearch(event.currentTarget.value)}
                   />
                 </div>
 
@@ -1309,7 +1321,8 @@
             class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
             placeholder="Search accounts by name or email…"
             bind:value={ownerUserSearch}
-            oninput={() => queueOwnerAccountSearch()}
+            oninput={(event) =>
+              queueOwnerAccountSearch(event.currentTarget.value)}
           />
         </div>
         <Field label="Add an owner">

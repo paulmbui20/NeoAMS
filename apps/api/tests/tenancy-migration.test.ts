@@ -166,7 +166,7 @@ describe("property tenancy data migration", () => {
         `SELECT user_id, property_id, first_name, last_name,
                 id_type, id_number, notes
          FROM guests
-         WHERE user_id = 'legacy-user'`,
+         WHERE user_id = 'legacy-user' AND property_id IS NULL`,
       )
       .all() as Array<Record<string, unknown>>;
     expect(rows).toEqual([
@@ -180,6 +180,15 @@ describe("property tenancy data migration", () => {
         notes: null,
       },
     ]);
+    const propertyRows = db
+      .query(
+        `SELECT property_id, user_id
+         FROM guests
+         WHERE property_id IS NOT NULL AND user_id = 'legacy-user'
+         ORDER BY property_id`,
+      )
+      .all();
+    expect(propertyRows).toEqual([{ property_id: 1, user_id: "legacy-user" }]);
   });
 
   it("duplicates shared amenities and expense categories per property", () => {
@@ -245,5 +254,48 @@ describe("property tenancy data migration", () => {
       { property_id: 1, filename: "legacy-shared.png" },
       { property_id: 2, filename: "legacy-shared.png" },
     ]);
+  });
+
+  it("upgrades a legacy three-column migration ledger", () => {
+    const legacy = new Database(":memory:");
+    legacy.run("PRAGMA foreign_keys = ON");
+    const directories = readdirSync(migrationsDir)
+      .filter((name) => !name.endsWith(".json"))
+      .sort();
+    runMigration(legacy, join(migrationsDir, directories[0]!, "migration.sql"));
+    legacy.run(`CREATE TABLE "__drizzle_migrations" (
+      id INTEGER PRIMARY KEY,
+      hash text NOT NULL,
+      created_at numeric
+    )`);
+    const stamp = directories[0]!.slice(0, 14);
+    const createdAt = Date.UTC(
+      Number(stamp.slice(0, 4)),
+      Number(stamp.slice(4, 6)) - 1,
+      Number(stamp.slice(6, 8)),
+      Number(stamp.slice(8, 10)),
+      Number(stamp.slice(10, 12)),
+      Number(stamp.slice(12, 14)),
+    );
+    legacy
+      .query(
+        "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)",
+      )
+      .run("legacy-hash", createdAt);
+
+    runMigrations(legacy, migrationsDir);
+
+    const columns = legacy
+      .query("PRAGMA table_info(__drizzle_migrations)")
+      .all() as Array<{ name: string }>;
+    expect(columns.map((column) => column.name)).toContain("name");
+    expect(columns.map((column) => column.name)).toContain("applied_at");
+    const names = legacy
+      .query(
+        "SELECT name FROM __drizzle_migrations WHERE name IS NOT NULL ORDER BY created_at",
+      )
+      .all() as Array<{ name: string }>;
+    expect(names.map((row) => row.name)).toEqual(directories);
+    legacy.close();
   });
 });

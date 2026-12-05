@@ -4,7 +4,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import * as s from "superstruct";
 import { parse, PropertyParams } from "@neoams/shared";
-import { ValidationError } from "../core/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../core/errors";
 import { assertAllowedImage } from "../core/uploads";
 import type { RouteDeps } from "../http/types";
 
@@ -79,15 +79,16 @@ export const uploadRoutes =
           s.type({ filename: s.pattern(s.string(), SAFE_NAME) }),
           req.params,
         );
-        if (catalog.ownsPropertyUpload(propertyId, filename)) {
-          catalog.deletePropertyUpload(propertyId, filename);
-        } else if (catalog.isImageReferenced(`/uploads/${filename}`)) {
-          throw new ValidationError(
-            "This image is still attached",
-            undefined,
+        if (!catalog.ownsPropertyUpload(propertyId, filename)) {
+          throw new NotFoundError("Image upload");
+        }
+        if (catalog.isImageReferenced(`/uploads/${filename}`)) {
+          throw new ConflictError(
             "IMAGE_IN_USE",
+            "This image is still attached",
           );
         }
+        catalog.deletePropertyUpload(propertyId, filename);
         await storage.delete(filename);
         return reply.code(204).send();
       },

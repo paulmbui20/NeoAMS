@@ -45,6 +45,51 @@ export function runMigrations(
       name text,
       applied_at TEXT
     )`);
+    const migrationColumns = new Set(
+      (
+        client.query("PRAGMA table_info(__drizzle_migrations)").all() as Array<{
+          name: string;
+        }>
+      ).map((column) => column.name),
+    );
+    if (!migrationColumns.has("name")) {
+      client.run('ALTER TABLE "__drizzle_migrations" ADD COLUMN "name" text');
+    }
+    if (!migrationColumns.has("applied_at")) {
+      client.run(
+        'ALTER TABLE "__drizzle_migrations" ADD COLUMN "applied_at" text',
+      );
+    }
+    const folders = readdirSync(folder)
+      .filter((name) => existsSync(join(folder, name, "migration.sql")))
+      .sort();
+    const folderMillis = new Map(
+      folders.map((name) => {
+        const stamp = name.slice(0, 14);
+        const millis = Date.UTC(
+          Number(stamp.slice(0, 4)),
+          Number(stamp.slice(4, 6)) - 1,
+          Number(stamp.slice(6, 8)),
+          Number(stamp.slice(8, 10)),
+          Number(stamp.slice(10, 12)),
+          Number(stamp.slice(12, 14)),
+        );
+        return [millis, name] as const;
+      }),
+    );
+    const legacyRows = client
+      .query(
+        "SELECT id, created_at FROM __drizzle_migrations WHERE name IS NULL",
+      )
+      .all() as Array<{ id: number; created_at: number | null }>;
+    for (const row of legacyRows) {
+      if (row.created_at === null) continue;
+      const name = folderMillis.get(Number(row.created_at));
+      if (!name) continue;
+      client
+        .query("UPDATE __drizzle_migrations SET name = ? WHERE id = ?")
+        .run(name, row.id);
+    }
     const applied = new Set(
       (
         client
@@ -52,9 +97,6 @@ export function runMigrations(
           .all() as Array<{ name: string }>
       ).map((row) => row.name),
     );
-    const folders = readdirSync(folder)
-      .filter((name) => existsSync(join(folder, name, "migration.sql")))
-      .sort();
     client.run("BEGIN");
     try {
       for (const name of folders) {
@@ -75,6 +117,12 @@ export function runMigrations(
             name,
             new Date().toISOString(),
           );
+      }
+      const violations = client.query("PRAGMA foreign_key_check").all();
+      if (violations.length > 0) {
+        throw new Error(
+          `Database migrations would leave ${violations.length} foreign-key violation(s).`,
+        );
       }
       client.run("COMMIT");
     } catch (error) {

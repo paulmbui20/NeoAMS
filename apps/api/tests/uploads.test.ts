@@ -140,6 +140,13 @@ describe("uploads", () => {
     expect(uploaded.statusCode).toBe(201);
     const { filename, url } = uploaded.json();
 
+    const unownedCrossPropertyDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(unownedCrossPropertyDelete.statusCode).toBe(404);
+
     const publicImage = await ctx.app.inject({
       method: "GET",
       url: `/api/v1${url}`,

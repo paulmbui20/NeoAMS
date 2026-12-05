@@ -111,8 +111,7 @@ SET property_id = (
 	WHERE guest_property_map.old_guest_id = guests.id
 	ORDER BY guest_property_map.property_id
 	LIMIT 1
-),
-user_id = NULL
+)
 WHERE EXISTS (
 	SELECT 1 FROM guest_property_map
 	WHERE guest_property_map.old_guest_id = guests.id
@@ -123,7 +122,7 @@ INSERT INTO guests(
 	notes, created_at, updated_at
 )
 SELECT guest_clone_plan.new_guest_id, guest_clone_plan.property_id,
-	NULL, guests.first_name, guests.middle_name, guests.last_name,
+	guests.user_id, guests.first_name, guests.middle_name, guests.last_name,
 	guests.email, guests.phone, guests.country, guests.nationality, guests.id_type,
 	guests.id_number, guests.date_of_birth, guests.gender, guests.address,
 	guests.notes, guests.created_at, guests.updated_at
