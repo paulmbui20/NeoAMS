@@ -20,6 +20,7 @@
     ScrollText,
     ScanLine,
     ChevronDown,
+    MapPin,
   } from "lucide-svelte";
 
   type Props = {
@@ -114,6 +115,15 @@
       label: "Staff",
       icon: BadgeCheck,
       requires: "staff:manage",
+    },
+    {
+      label: "Location",
+      icon: MapPin,
+      adminOnly: true,
+      children: [
+        { href: "/admin/locations/counties", label: "Counties" },
+        { href: "/admin/locations/towns", label: "Towns" },
+      ],
     },
     {
       label: "Administration",

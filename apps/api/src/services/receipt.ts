@@ -6,6 +6,7 @@ import type { Db } from "../db";
 import {
   bookings,
   auditLogs,
+  counties,
   guests,
   payments,
   properties,
@@ -13,6 +14,7 @@ import {
   rooms,
   serviceBookings,
   services,
+  towns,
   user,
 } from "../db/schema";
 
@@ -43,12 +45,16 @@ export const createReceiptService = ({
         room: rooms,
         roomType: roomTypes,
         property: properties,
+        county: counties.name,
+        town: towns.name,
       })
       .from(bookings)
       .innerJoin(guests, eq(guests.id, bookings.guestId))
       .innerJoin(rooms, eq(rooms.id, bookings.roomId))
       .innerJoin(roomTypes, eq(roomTypes.id, rooms.roomTypeId))
       .innerJoin(properties, eq(properties.id, rooms.propertyId))
+      .innerJoin(counties, eq(counties.id, properties.countyId))
+      .innerJoin(towns, eq(towns.id, properties.townId))
       .where(and(eq(bookings.id, bookingId), eq(properties.id, propertyId)))
       .get();
     if (!row) throw new NotFoundError("Booking");
@@ -66,10 +72,8 @@ export const createReceiptService = ({
 
   return {
     get(propertyId: number, bookingId: number) {
-      const { booking, guest, room, roomType, property } = scopedBooking(
-        propertyId,
-        bookingId,
-      );
+      const { booking, guest, room, roomType, property, county, town } =
+        scopedBooking(propertyId, bookingId);
       const checkInStaff = db
         .select({ name: user.name })
         .from(auditLogs)
@@ -148,8 +152,8 @@ export const createReceiptService = ({
         property: {
           name: property.name,
           address: property.address,
-          town: property.town,
-          county: property.county,
+          town,
+          county,
           phone: property.phone,
           email: property.email,
         },
@@ -192,10 +196,8 @@ export const createReceiptService = ({
         throw new NotFoundError("Receipt");
       }
 
-      const { booking, guest, room, roomType, property } = scopedBooking(
-        propertyId,
-        bookingId,
-      );
+      const { booking, guest, room, roomType, property, county, town } =
+        scopedBooking(propertyId, bookingId);
       const suppliedSignature = Buffer.from(parts[3]!, "base64url");
       const expectedSignature = signatureFor(
         secret,

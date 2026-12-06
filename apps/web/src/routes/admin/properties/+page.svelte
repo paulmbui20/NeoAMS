@@ -16,16 +16,33 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import SearchField from "$lib/components/ui/SearchField.svelte";
+  import Select from "$lib/components/ui/Select.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { createDraft } from "$lib/utils/draft";
   import { Plus, Pencil, Search, RefreshCw } from "lucide-svelte";
 
+  type County = {
+    id: number;
+    name: string;
+    slug: string;
+  };
+
+  type Town = {
+    id: number;
+    countyId: number;
+    countyName: string;
+    name: string;
+    slug: string;
+  };
+
   type Property = {
     id: number;
     name: string;
     slug: string;
+    countyId: number;
+    townId: number;
     county: string;
     town: string;
     address: string | null;
@@ -54,8 +71,8 @@
 
   type PropertyDraft = {
     name: string;
-    county: string;
-    town: string;
+    countyId: string;
+    townId: string;
     address: string;
     phone: string;
     email: string;
@@ -73,6 +90,8 @@
   const propertyDraft = createDraft<PropertyDraft>("property-new");
 
   let properties = $state<Property[]>([]);
+  let counties = $state<County[]>([]);
+  let towns = $state<Town[]>([]);
   let accounts = $state<Account[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -82,8 +101,8 @@
   let propertyStep = $state(1);
   let propertyForm = $state<PropertyDraft>({
     name: "",
-    county: "",
-    town: "",
+    countyId: "",
+    townId: "",
     address: "",
     phone: "",
     email: "",
@@ -110,8 +129,8 @@
   let editingProperty = $state<Property | null>(null);
   let editPropertyForm = $state({
     name: "",
-    county: "",
-    town: "",
+    countyId: "",
+    townId: "",
     address: "",
     checkInTime: "19:00",
     checkOutTime: "10:00",
@@ -132,32 +151,92 @@
   let ownerRosterGeneration = 0;
 
   let q = $state("");
+  let filterCountyId = $state("");
+  let filterTownId = $state("");
   let confirmRemoveOwner = $state<PropertyStaff | null>(null);
+
+  const countyOptions = $derived(
+    counties.map((c) => ({ value: String(c.id), label: c.name })),
+  );
+
+  const filterCountyOptions = $derived([
+    { value: "", label: "All counties" },
+    ...countyOptions,
+  ]);
+
+  const filterTownOptions = $derived(
+    filterCountyId
+      ? [
+          { value: "", label: "All towns" },
+          ...towns
+            .filter((t) => String(t.countyId) === filterCountyId)
+            .map((t) => ({ value: String(t.id), label: t.name })),
+        ]
+      : [{ value: "", label: "Select county first" }],
+  );
+
+  const createTownOptions = $derived(
+    propertyForm.countyId
+      ? towns
+          .filter((t) => String(t.countyId) === propertyForm.countyId)
+          .map((t) => ({ value: String(t.id), label: t.name }))
+      : [],
+  );
+
+  const editTownOptions = $derived(
+    editPropertyForm.countyId
+      ? towns
+          .filter((t) => String(t.countyId) === editPropertyForm.countyId)
+          .map((t) => ({ value: String(t.id), label: t.name }))
+      : [],
+  );
+
+  const selectedCreateCountyName = $derived(
+    counties.find((c) => String(c.id) === propertyForm.countyId)?.name ?? "",
+  );
+  const selectedCreateTownName = $derived(
+    towns.find((t) => String(t.id) === propertyForm.townId)?.name ?? "",
+  );
 
   const filteredProperties = $derived.by(() => {
     const term = q.trim().toLowerCase();
-    if (!term) return properties;
-    return properties.filter((property) =>
-      [property.name, property.slug, property.county, property.town]
+    return properties.filter((property) => {
+      if (filterCountyId && String(property.countyId) !== filterCountyId) {
+        return false;
+      }
+      if (filterTownId && String(property.townId) !== filterTownId) {
+        return false;
+      }
+      if (!term) return true;
+      return [property.name, property.slug, property.county, property.town]
         .join(" ")
         .toLowerCase()
-        .includes(term),
-    );
+        .includes(term);
+    });
   });
 
   async function load() {
     loading = true;
     error = null;
     try {
-      const [propertyResult, userResult] = await Promise.all([
-        api.get<{ data: Property[] }>("/admin/properties", {
-          query: { limit: 100, offset: 0 },
-        }),
-        api.get<{ data: Account[] }>("/admin/users", {
-          query: { limit: 100, offset: 0 },
-        }),
-      ]);
+      const [propertyResult, userResult, countyResult, townResult] =
+        await Promise.all([
+          api.get<{ data: Property[] }>("/admin/properties", {
+            query: { limit: 100, offset: 0 },
+          }),
+          api.get<{ data: Account[] }>("/admin/users", {
+            query: { limit: 100, offset: 0 },
+          }),
+          api.get<{ data: County[] }>("/admin/counties", {
+            query: { limit: 100, offset: 0 },
+          }),
+          api.get<{ data: Town[] }>("/admin/towns", {
+            query: { limit: 100, offset: 0 },
+          }),
+        ]);
       properties = propertyResult.data;
+      counties = countyResult.data;
+      towns = townResult.data;
       accounts = userResult.data;
       knownOwnerAccounts = [...accounts, ...knownOwnerAccounts].filter(
         (account, index, all) =>
@@ -187,8 +266,8 @@
     } else {
       propertyForm = {
         name: "",
-        county: "",
-        town: "",
+        countyId: "",
+        townId: "",
         address: "",
         phone: "",
         email: "",
@@ -221,8 +300,8 @@
     hasRestoredDraft = false;
     propertyForm = {
       name: "",
-      county: "",
-      town: "",
+      countyId: "",
+      townId: "",
       address: "",
       phone: "",
       email: "",
@@ -242,8 +321,8 @@
   function validatePropertyStep1(): boolean {
     const errs: Record<string, string> = {};
     if (!propertyForm.name.trim()) errs.name = "Property name is required";
-    if (!propertyForm.county.trim()) errs.county = "County is required";
-    if (!propertyForm.town.trim()) errs.town = "Town is required";
+    if (!propertyForm.countyId) errs.county = "County is required";
+    if (!propertyForm.townId) errs.town = "Town is required";
     if (propertyForm.depositPercent < 0 || propertyForm.depositPercent > 100) {
       errs.depositPercent = "Deposit must be between 0 and 100%";
     }
@@ -308,8 +387,8 @@
 
       await api.post("/admin/properties", {
         name: propertyForm.name.trim(),
-        county: propertyForm.county.trim(),
-        town: propertyForm.town.trim(),
+        countyId: Number(propertyForm.countyId),
+        townId: Number(propertyForm.townId),
         address: propertyForm.address.trim() || undefined,
         phone: propertyForm.phone.trim() || undefined,
         email: propertyForm.email.trim() || undefined,
@@ -342,8 +421,8 @@
     editingProperty = p;
     editPropertyForm = {
       name: p.name,
-      county: p.county,
-      town: p.town,
+      countyId: String(p.countyId),
+      townId: String(p.townId),
       address: p.address ?? "",
       checkInTime: p.checkInTime,
       checkOutTime: p.checkOutTime,
@@ -364,8 +443,8 @@
     if (!editingProperty) return;
     const errs: Record<string, string> = {};
     if (!editPropertyForm.name.trim()) errs.name = "Name is required";
-    if (!editPropertyForm.county.trim()) errs.county = "County is required";
-    if (!editPropertyForm.town.trim()) errs.town = "Town is required";
+    if (!editPropertyForm.countyId) errs.county = "County is required";
+    if (!editPropertyForm.townId) errs.town = "Town is required";
     if (
       editPropertyForm.depositPercent < 0 ||
       editPropertyForm.depositPercent > 100
@@ -381,8 +460,8 @@
     try {
       await api.patch(`/admin/properties/${editingProperty.id}`, {
         name: editPropertyForm.name.trim(),
-        county: editPropertyForm.county.trim(),
-        town: editPropertyForm.town.trim(),
+        countyId: Number(editPropertyForm.countyId),
+        townId: Number(editPropertyForm.townId),
         address: editPropertyForm.address.trim() || undefined,
         checkInTime: editPropertyForm.checkInTime,
         checkOutTime: editPropertyForm.checkOutTime,
@@ -621,13 +700,30 @@
     <div
       class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
     >
-      <SearchField
-        bind:value={q}
-        placeholder="Search properties…"
-        label="Search properties"
-        class="sm:max-w-xs"
-      />
-      {#if q}
+      <div class="flex flex-wrap items-center gap-3">
+        <SearchField
+          bind:value={q}
+          placeholder="Search properties…"
+          label="Search properties"
+          class="sm:w-64"
+        />
+        <Select
+          value={filterCountyId}
+          options={filterCountyOptions}
+          onchange={(val) => {
+            filterCountyId = val;
+            filterTownId = "";
+          }}
+          class="w-44"
+        />
+        <Select
+          bind:value={filterTownId}
+          options={filterTownOptions}
+          disabled={!filterCountyId}
+          class="w-44"
+        />
+      </div>
+      {#if q || filterCountyId || filterTownId}
         <p class="text-xs text-ink-muted">
           {filteredProperties.length} of {properties.length} shown
         </p>
@@ -684,26 +780,45 @@
               required
             >
               {#snippet children({ id, describedBy, invalid })}
-                <Input
+                <Select
                   {id}
                   {describedBy}
-                  bind:value={propertyForm.county}
-                  placeholder="e.g. Nairobi"
+                  value={propertyForm.countyId}
+                  options={countyOptions}
+                  placeholder="Select county"
                   error={invalid ? propertyErrors.county : null}
-                  oninput={savePropertyProgress}
+                  onchange={(val) => {
+                    propertyForm.countyId = val;
+                    propertyForm.townId = "";
+                    savePropertyProgress();
+                  }}
                 />
               {/snippet}
             </Field>
 
-            <Field label="Town / City" error={propertyErrors.town} required>
+            <Field
+              label="Town / City"
+              error={propertyErrors.town}
+              hint={!propertyForm.countyId
+                ? "Select a county first"
+                : undefined}
+              required
+            >
               {#snippet children({ id, describedBy, invalid })}
-                <Input
+                <Select
                   {id}
                   {describedBy}
-                  bind:value={propertyForm.town}
-                  placeholder="e.g. Karen"
+                  value={propertyForm.townId}
+                  options={createTownOptions}
+                  placeholder={propertyForm.countyId
+                    ? "Select town"
+                    : "Select county first"}
+                  disabled={!propertyForm.countyId}
                   error={invalid ? propertyErrors.town : null}
-                  oninput={savePropertyProgress}
+                  onchange={(val) => {
+                    propertyForm.townId = val;
+                    savePropertyProgress();
+                  }}
                 />
               {/snippet}
             </Field>
@@ -967,7 +1082,7 @@
               <div>
                 <span class="text-ink-muted">Location:</span>
                 <span class="font-medium text-ink ml-1">
-                  {propertyForm.town}, {propertyForm.county}
+                  {selectedCreateTownName}, {selectedCreateCountyName}
                 </span>
               </div>
               <div>
@@ -1090,21 +1205,39 @@
 
         <Field label="County" error={editPropertyErrors.county} required>
           {#snippet children({ id, describedBy, invalid })}
-            <Input
+            <Select
               {id}
               {describedBy}
-              bind:value={editPropertyForm.county}
+              value={editPropertyForm.countyId}
+              options={countyOptions}
+              placeholder="Select county"
               error={invalid ? editPropertyErrors.county : null}
+              onchange={(val) => {
+                editPropertyForm.countyId = val;
+                editPropertyForm.townId = "";
+              }}
             />
           {/snippet}
         </Field>
 
-        <Field label="Town" error={editPropertyErrors.town} required>
+        <Field
+          label="Town"
+          error={editPropertyErrors.town}
+          hint={!editPropertyForm.countyId
+            ? "Select a county first"
+            : undefined}
+          required
+        >
           {#snippet children({ id, describedBy, invalid })}
-            <Input
+            <Select
               {id}
               {describedBy}
-              bind:value={editPropertyForm.town}
+              bind:value={editPropertyForm.townId}
+              options={editTownOptions}
+              placeholder={editPropertyForm.countyId
+                ? "Select town"
+                : "Select county first"}
+              disabled={!editPropertyForm.countyId}
               error={invalid ? editPropertyErrors.town : null}
             />
           {/snippet}

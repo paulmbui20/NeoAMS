@@ -180,16 +180,16 @@ describe("management payloads", () => {
   it("requires an owner when creating a property", () => {
     rejects(CreateProperty, {
       name: "Lodge",
-      county: "Nairobi",
-      town: "Nairobi",
+      countyId: 1,
+      townId: 1,
     });
   });
 
   it("accepts a property with a new owner", () => {
     accepts(CreateProperty, {
       name: "Lodge",
-      county: "Nairobi",
-      town: "Nairobi",
+      countyId: 1,
+      townId: 1,
       owner: {
         name: "Owner",
         email: "o@example.com",

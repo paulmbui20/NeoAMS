@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { propertyRoles } from "@neoams/shared";
 import { user } from "./auth";
+import { counties, towns } from "./locations";
 import { timestamps } from "./helpers";
 
 export const properties = sqliteTable(
@@ -20,8 +21,12 @@ export const properties = sqliteTable(
     slug: text("slug").notNull().unique(), // generated from name
     description: text("description"),
     country: text("country").notNull().default("kenya"),
-    county: text("county").notNull(),
-    town: text("town").notNull(),
+    countyId: integer("county_id")
+      .notNull()
+      .references(() => counties.id, { onDelete: "restrict" }),
+    townId: integer("town_id")
+      .notNull()
+      .references(() => towns.id, { onDelete: "restrict" }),
     address: text("address"),
     phone: text("phone"),
     email: text("email"),
@@ -35,6 +40,8 @@ export const properties = sqliteTable(
   },
   (t) => [
     check("properties_deposit_chk", sql`${t.depositPercent} BETWEEN 0 AND 100`),
+    index("properties_county_idx").on(t.countyId),
+    index("properties_town_idx").on(t.townId),
   ],
 );
 

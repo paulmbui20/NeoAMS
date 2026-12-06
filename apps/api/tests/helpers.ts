@@ -9,7 +9,15 @@ import { buildApp } from "../src/app";
 import { createContainer } from "../src/container";
 import { createDb, type Db } from "../src/db";
 import type { Env } from "../src/env";
-import { properties, roomTypes, rooms, propertyStaff } from "../src/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  counties,
+  properties,
+  roomTypes,
+  rooms,
+  propertyStaff,
+  towns,
+} from "../src/db/schema";
 import { user, account } from "../src/db/schema/auth";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "drizzle");
@@ -184,15 +192,54 @@ export async function signIn(
   return session.split(";")[0]!;
 }
 
+export function seedLocation(
+  ctx: TestCtx,
+  countyName = "Nairobi",
+  townName = "Nairobi",
+) {
+  const countySlug = countyName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  let county = ctx.db
+    .select()
+    .from(counties)
+    .where(eq(counties.slug, countySlug))
+    .get();
+  if (!county) {
+    county = ctx.db
+      .insert(counties)
+      .values({ name: countyName, slug: countySlug })
+      .returning()
+      .get();
+  }
+
+  const townSlugBase = townName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  let town = ctx.db.select().from(towns).where(eq(towns.name, townName)).get();
+  if (!town || town.countyId !== county.id) {
+    const slug = ctx.db
+      .select()
+      .from(towns)
+      .where(eq(towns.slug, townSlugBase))
+      .get()
+      ? `${townSlugBase}-${countySlug}`
+      : townSlugBase;
+    town = ctx.db
+      .insert(towns)
+      .values({ countyId: county.id, name: townName, slug })
+      .returning()
+      .get();
+  }
+  return { county, town };
+}
+
 /** A property with one room type and two rooms, ready for bookings. */
 export function seedProperty(ctx: TestCtx, name = "Test Lodge") {
+  const { county, town } = seedLocation(ctx, "Nairobi", "Nairobi");
   const property = ctx.db
     .insert(properties)
     .values({
       name,
       slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      county: "Nairobi",
-      town: "Nairobi",
+      countyId: county.id,
+      townId: town.id,
       checkInTime: "19:00",
       checkOutTime: "10:00",
       depositPercent: 30,

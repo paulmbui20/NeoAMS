@@ -10,7 +10,12 @@ import {
   roomTypes,
   services,
 } from "../src/db/schema";
-import { createTestCtx, seedProperty, type TestCtx } from "./helpers";
+import {
+  createTestCtx,
+  seedLocation,
+  seedProperty,
+  type TestCtx,
+} from "./helpers";
 
 describe("public property listing API", () => {
   let ctx: TestCtx;
@@ -21,10 +26,12 @@ describe("public property listing API", () => {
     ctx = createTestCtx();
     alpha = seedProperty(ctx, "Alpha Lodge");
     beta = seedProperty(ctx, "Beta Lodge");
+    const mombasa = seedLocation(ctx, "Mombasa", "Nyali");
     ctx.db
       .update(properties)
       .set({
-        county: "Mombasa",
+        countyId: mombasa.county.id,
+        townId: mombasa.town.id,
         address: "10 Coast Road",
         phone: "+254700000001",
         email: "private@alpha.example",
@@ -141,7 +148,13 @@ describe("public property listing API", () => {
           name: "Alpha Lodge",
           slug: "alpha-lodge",
           description: null,
-          location: { country: "kenya", county: "Mombasa", town: "Nairobi" },
+          location: {
+            country: "kenya",
+            county: "Mombasa",
+            town: "Nyali",
+            countySlug: "mombasa",
+            townSlug: "nyali",
+          },
           coverImage: {
             url: "/api/v1/uploads/alpha-cover.webp",
             altText: "Garden view",
@@ -163,6 +176,44 @@ describe("public property listing API", () => {
       .json()
       .data.map((property: { slug: string }) => property.slug);
     expect(slugs).toEqual(["alpha-lodge", "beta-lodge"]);
+  });
+
+  it("filters public properties by town and city and lists public counties/towns", async () => {
+    const byTown = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/public/properties?town=nyali",
+    });
+    expect(byTown.statusCode).toBe(200);
+    expect(byTown.json().data.map((p: { slug: string }) => p.slug)).toEqual([
+      "alpha-lodge",
+    ]);
+
+    const byCity = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/public/properties?city=Nyali",
+    });
+    expect(byCity.statusCode).toBe(200);
+    expect(byCity.json().data.map((p: { slug: string }) => p.slug)).toEqual([
+      "alpha-lodge",
+    ]);
+
+    const countiesRes = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/public/counties",
+    });
+    expect(countiesRes.statusCode).toBe(200);
+    expect(
+      countiesRes.json().data.map((c: { slug: string }) => c.slug),
+    ).toContain("mombasa");
+
+    const townsRes = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/public/towns?county=mombasa",
+    });
+    expect(townsRes.statusCode).toBe(200);
+    expect(townsRes.json().data.map((t: { slug: string }) => t.slug)).toEqual([
+      "nyali",
+    ]);
   });
 
   it("returns property details with only active, property-owned listing data", async () => {

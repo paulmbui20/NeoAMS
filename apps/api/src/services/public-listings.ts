@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { NotFoundError } from "../core/errors";
 import type { Db } from "../db";
 import {
   amenities,
+  counties,
   properties,
   propertyAmenities,
   propertyImages,
@@ -10,6 +11,7 @@ import {
   roomTypeImages,
   roomTypes,
   services,
+  towns,
 } from "../db/schema";
 
 export type PublicPropertyQuery = {
@@ -18,6 +20,7 @@ export type PublicPropertyQuery = {
   country?: string;
   county?: string;
   town?: string;
+  city?: string;
 };
 
 const publicImageUrl = (storedUrl: string) =>
@@ -26,15 +29,78 @@ const publicImageUrl = (storedUrl: string) =>
     : storedUrl;
 
 export const createPublicListingService = ({ db }: { db: Db }) => {
-  const filters = (query: PublicPropertyQuery) =>
-    and(
+  const filters = (query: PublicPropertyQuery) => {
+    const townFilter = query.town ?? query.city;
+    return and(
       eq(properties.isActive, true),
       query.country ? eq(properties.country, query.country) : undefined,
-      query.county ? eq(properties.county, query.county) : undefined,
-      query.town ? eq(properties.town, query.town) : undefined,
+      query.county
+        ? or(
+            eq(sql`lower(${counties.slug})`, query.county.toLowerCase()),
+            eq(sql`lower(${counties.name})`, query.county.toLowerCase()),
+          )
+        : undefined,
+      townFilter
+        ? or(
+            eq(sql`lower(${towns.slug})`, townFilter.toLowerCase()),
+            eq(sql`lower(${towns.name})`, townFilter.toLowerCase()),
+          )
+        : undefined,
     );
+  };
 
   return {
+    listCounties() {
+      const rows = db
+        .select({
+          id: counties.id,
+          name: counties.name,
+          slug: counties.slug,
+          image: counties.image,
+          description: counties.description,
+        })
+        .from(counties)
+        .orderBy(asc(counties.name), asc(counties.id))
+        .all();
+      return {
+        data: rows.map((row) => ({
+          ...row,
+          image: row.image ? publicImageUrl(row.image) : null,
+        })),
+      };
+    },
+
+    listTowns(county?: string) {
+      const where = county
+        ? or(
+            eq(sql`lower(${counties.slug})`, county.toLowerCase()),
+            eq(sql`lower(${counties.name})`, county.toLowerCase()),
+          )
+        : undefined;
+      const rows = db
+        .select({
+          id: towns.id,
+          countyId: towns.countyId,
+          countyName: counties.name,
+          countySlug: counties.slug,
+          name: towns.name,
+          slug: towns.slug,
+          image: towns.image,
+          description: towns.description,
+        })
+        .from(towns)
+        .innerJoin(counties, eq(counties.id, towns.countyId))
+        .where(where)
+        .orderBy(asc(counties.name), asc(towns.name), asc(towns.id))
+        .all();
+      return {
+        data: rows.map((row) => ({
+          ...row,
+          image: row.image ? publicImageUrl(row.image) : null,
+        })),
+      };
+    },
+
     list(query: PublicPropertyQuery) {
       const where = filters(query);
       const rows = db
@@ -43,8 +109,10 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           slug: properties.slug,
           description: properties.description,
           country: properties.country,
-          county: properties.county,
-          town: properties.town,
+          county: counties.name,
+          countySlug: counties.slug,
+          town: towns.name,
+          townSlug: towns.slug,
           coverImageUrl: sql<string | null>`(
             SELECT ${propertyImages.imageUrl}
             FROM ${propertyImages}
@@ -61,6 +129,8 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           )`,
         })
         .from(properties)
+        .innerJoin(counties, eq(counties.id, properties.countyId))
+        .innerJoin(towns, eq(towns.id, properties.townId))
         .where(where)
         .orderBy(asc(properties.name), asc(properties.id))
         .limit(query.limit)
@@ -69,6 +139,8 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
       const total = db
         .select({ count: count() })
         .from(properties)
+        .innerJoin(counties, eq(counties.id, properties.countyId))
+        .innerJoin(towns, eq(towns.id, properties.townId))
         .where(where)
         .get()!.count;
 
@@ -81,6 +153,8 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
             country: row.country,
             county: row.county,
             town: row.town,
+            countySlug: row.countySlug,
+            townSlug: row.townSlug,
           },
           coverImage: row.coverImageUrl
             ? {
@@ -101,12 +175,16 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           slug: properties.slug,
           description: properties.description,
           country: properties.country,
-          county: properties.county,
-          town: properties.town,
+          county: counties.name,
+          countySlug: counties.slug,
+          town: towns.name,
+          townSlug: towns.slug,
           checkInTime: properties.checkInTime,
           checkOutTime: properties.checkOutTime,
         })
         .from(properties)
+        .innerJoin(counties, eq(counties.id, properties.countyId))
+        .innerJoin(towns, eq(towns.id, properties.townId))
         .where(and(eq(properties.slug, slug), eq(properties.isActive, true)))
         .get();
       if (!property) throw new NotFoundError("Property");
@@ -249,6 +327,8 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           country: property.country,
           county: property.county,
           town: property.town,
+          countySlug: property.countySlug,
+          townSlug: property.townSlug,
         },
         checkInTime: property.checkInTime,
         checkOutTime: property.checkOutTime,

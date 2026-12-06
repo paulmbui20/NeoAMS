@@ -6,9 +6,10 @@ import {
   ForbiddenError,
   InvalidStateError,
   NotFoundError,
+  ValidationError,
 } from "../core/errors";
 import type { Db } from "../db";
-import { properties, propertyStaff } from "../db/schema";
+import { counties, properties, propertyStaff, towns } from "../db/schema";
 import { user } from "../db/schema/auth";
 import type { PropertyRole } from "@neoams/shared";
 import type { UsersService } from "./users";
@@ -22,16 +23,77 @@ export const createPropertyService = ({
 }) => {
   const get = (propertyId: number) => {
     const property = db
-      .select()
+      .select({
+        id: properties.id,
+        name: properties.name,
+        slug: properties.slug,
+        description: properties.description,
+        country: properties.country,
+        countyId: properties.countyId,
+        townId: properties.townId,
+        county: counties.name,
+        town: towns.name,
+        address: properties.address,
+        phone: properties.phone,
+        email: properties.email,
+        latitude: properties.latitude,
+        longitude: properties.longitude,
+        isActive: properties.isActive,
+        checkInTime: properties.checkInTime,
+        checkOutTime: properties.checkOutTime,
+        depositPercent: properties.depositPercent,
+        createdAt: properties.createdAt,
+        updatedAt: properties.updatedAt,
+      })
       .from(properties)
+      .innerJoin(counties, eq(counties.id, properties.countyId))
+      .innerJoin(towns, eq(towns.id, properties.townId))
       .where(eq(properties.id, propertyId))
       .get();
     if (!property) throw new NotFoundError("Property");
     return property;
   };
 
-  const update = (propertyId: number, patch: Record<string, unknown>) => {
-    get(propertyId);
+  const update = (
+    propertyId: number,
+    patch: Partial<{
+      name: string;
+      description: string;
+      country: string;
+      countyId: number;
+      townId: number;
+      address: string;
+      phone: string;
+      email: string;
+      checkInTime: string;
+      checkOutTime: string;
+      depositPercent: number;
+    }>,
+  ) => {
+    const existing = get(propertyId);
+    if (patch.countyId !== undefined || patch.townId !== undefined) {
+      const nextCountyId = patch.countyId ?? existing.countyId;
+      const nextTownId = patch.townId ?? existing.townId;
+      const county = db
+        .select()
+        .from(counties)
+        .where(eq(counties.id, nextCountyId))
+        .get();
+      if (!county) throw new NotFoundError("County");
+      const town = db
+        .select()
+        .from(towns)
+        .where(eq(towns.id, nextTownId))
+        .get();
+      if (!town) throw new NotFoundError("Town");
+      if (town.countyId !== county.id) {
+        throw new ValidationError(
+          "Selected town does not belong to the selected county",
+          undefined,
+          "TOWN_COUNTY_MISMATCH",
+        );
+      }
+    }
     db.update(properties).set(patch).where(eq(properties.id, propertyId)).run();
     return get(propertyId);
   };
