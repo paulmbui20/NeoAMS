@@ -253,150 +253,138 @@
   {/snippet}
 </PageHeader>
 
-{#if error}
-  <div class="space-y-4">
-    <div
-      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <SearchField
-        bind:value={q}
-        oninput={searchAccounts}
-        placeholder="Search name or email…"
-        label="Search accounts"
-        class="sm:max-w-xs"
-        maxlength={60}
-      />
-    </div>
-    <div class="panel p-6">
-      <p class="text-sm text-error">{error}</p>
-    </div>
-  </div>
-{:else}
-  <div class="space-y-4">
-    <div
-      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <SearchField
-        bind:value={q}
-        oninput={searchAccounts}
-        placeholder="Search name or email…"
-        label="Search accounts"
-        class="sm:max-w-xs"
-        maxlength={60}
-      />
+<div class="space-y-4">
+  <div
+    class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+  >
+    <SearchField
+      bind:value={q}
+      oninput={searchAccounts}
+      placeholder="Search name or email…"
+      label="Search accounts"
+      class="sm:max-w-xs"
+      maxlength={60}
+    />
+    {#if !error}
       <p class="text-xs text-ink-muted">
         {accounts.length} account{accounts.length === 1 ? "" : "s"}
       </p>
-    </div>
+    {/if}
+  </div>
 
-    {#if loading && accounts.length === 0}
-      <div class="panel p-6 text-center text-sm text-ink-muted">
-        Loading accounts…
-      </div>
-    {:else if accounts.length === 0}
-      <div class="panel">
-        <Empty
-          title={q ? "No accounts match your search" : "No accounts"}
-          description={q
-            ? "Try a different name or email."
-            : "Nobody has an account yet."}
-        />
-      </div>
-    {:else}
-      <Table
-        label="User accounts"
-        minWidth="60rem"
-        columns={[
-          { key: "name", label: "Name" },
-          { key: "email", label: "Email" },
-          { key: "role", label: "Role" },
-          { key: "status", label: "Status" },
-          { key: "created", label: "Created" },
-          { key: "actions", label: "Actions", align: "right" },
-        ]}
-        rows={accounts}
-      >
-        {#snippet row(account)}
-          <td class="px-4 py-3 font-medium text-ink">{account.name}</td>
-          <td class="px-4 py-3 text-ink-muted">{account.email}</td>
-          <td class="px-4 py-3">
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Badge tone={account.role === "admin" ? "info" : "neutral"}>
-                {roleLabel(account.role)}
-              </Badge>
-              {#if account.id !== session.user?.id}
-                <button
-                  type="button"
-                  class="text-xs text-ink-muted hover:text-ink underline cursor-pointer"
-                  onclick={() =>
-                    requestRoleChange(
-                      account,
-                      account.role === "admin" ? "user" : "admin",
-                    )}
-                >
-                  Change
-                </button>
-              {/if}
-            </span>
-          </td>
-          <td class="px-4 py-3">
-            {#if account.banned}
-              <Badge tone="error">Banned</Badge>
-            {:else if account.mustChangePassword}
-              <Badge tone="warning">Must change password</Badge>
-            {:else}
-              <Badge tone="success">Active</Badge>
-            {/if}
-          </td>
-          <td class="px-4 py-3 text-xs text-ink-muted">
-            {formatDate(account.createdAt)}
-          </td>
-          <td class="px-4 py-3 text-right">
+  {#if error}
+    <div class="panel p-6">
+      <p class="text-sm text-error">{error}</p>
+    </div>
+  {:else if loading && accounts.length === 0}
+    <div class="panel p-6 text-center text-sm text-ink-muted">
+      Loading accounts…
+    </div>
+  {:else if accounts.length === 0}
+    <div class="panel">
+      <Empty
+        title={q ? "No accounts match your search" : "No accounts"}
+        description={q
+          ? "Try a different name or email."
+          : "Nobody has an account yet."}
+      />
+    </div>
+  {:else}
+    <Table
+      label="User accounts"
+      minWidth="60rem"
+      columns={[
+        { key: "name", label: "Name" },
+        { key: "email", label: "Email" },
+        { key: "role", label: "Role" },
+        { key: "status", label: "Status" },
+        { key: "created", label: "Created" },
+        { key: "actions", label: "Actions", align: "right" },
+      ]}
+      rows={accounts}
+    >
+      {#snippet row(account)}
+        <td class="px-4 py-3 font-medium text-ink">{account.name}</td>
+        <td class="px-4 py-3 text-ink-muted">{account.email}</td>
+        <td class="px-4 py-3">
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Badge tone={account.role === "admin" ? "info" : "neutral"}>
+              {roleLabel(account.role)}
+            </Badge>
             {#if account.id !== session.user?.id}
-              <div class="flex justify-end gap-1.5 whitespace-nowrap">
+              <button
+                type="button"
+                class="text-xs text-ink-muted hover:text-ink underline cursor-pointer"
+                onclick={() =>
+                  requestRoleChange(
+                    account,
+                    account.role === "admin" ? "user" : "admin",
+                  )}
+              >
+                Change
+              </button>
+            {/if}
+          </span>
+        </td>
+        <td class="px-4 py-3">
+          {#if account.banned}
+            <Badge tone="error">Banned</Badge>
+          {:else if account.mustChangePassword}
+            <Badge tone="warning">Must change password</Badge>
+          {:else}
+            <Badge tone="success">Active</Badge>
+          {/if}
+        </td>
+        <td class="px-4 py-3 text-xs text-ink-muted">
+          {formatDate(account.createdAt)}
+        </td>
+        <td class="px-4 py-3 text-right">
+          {#if account.id !== session.user?.id}
+            <div class="flex justify-end gap-1.5 whitespace-nowrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => requestPasswordReset(account)}
+                title="Generate temporary password"
+              >
+                <KeyRound class="size-3.5 mr-1" />
+                Reset
+              </Button>
+              {#if account.banned}
                 <Button
                   size="sm"
                   variant="secondary"
-                  onclick={() => requestPasswordReset(account)}
-                  title="Generate temporary password"
+                  onclick={() => unban(account)}
+                  title="Unban user"
                 >
-                  <KeyRound class="size-3.5 mr-1" />
-                  Reset
+                  <CheckCircle2 class="size-3.5 mr-1 text-success" />
+                  Unban
                 </Button>
-                {#if account.banned}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => unban(account)}
-                    title="Unban user"
-                  >
-                    <CheckCircle2 class="size-3.5 mr-1 text-success" />
-                    Unban
-                  </Button>
-                {:else}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => requestBan(account)}
-                    title="Ban user"
-                  >
-                    <Ban class="size-3.5 mr-1 text-error" />
-                    Ban
-                  </Button>
-                {/if}
-              </div>
-            {/if}
-          </td>
-        {/snippet}
-      </Table>
-    {/if}
-  </div>
-{/if}
+              {:else}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => requestBan(account)}
+                  title="Ban user"
+                >
+                  <Ban class="size-3.5 mr-1 text-error" />
+                  Ban
+                </Button>
+              {/if}
+            </div>
+          {/if}
+        </td>
+      {/snippet}
+    </Table>
+  {/if}
+</div>
 
 <Modal
   open={addingAccount}
   title="Create User Account"
-  onclose={() => (addingAccount = false)}
+  onclose={() => {
+    if (!accountBusy) addingAccount = false;
+  }}
   width="max-w-xl"
 >
   <form onsubmit={submitAddAccount} class="grid gap-3 sm:grid-cols-2">

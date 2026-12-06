@@ -65,6 +65,10 @@
   let allUsers = $state<Account[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
+  // The property whose roster is currently in `staff`, so pending actions can
+  // never pair a loaded member with a different workspace property.
+  let rosterPropertyId = $state<number | null>(null);
+  let loadSequence = 0;
 
   // Add staff modal state
   let adding = $state(false);
@@ -109,8 +113,11 @@
 
   async function load() {
     const propertyId = workspace.currentId;
+    const sequence = ++loadSequence;
     if (propertyId === null) {
       staff = [];
+      rosterPropertyId = null;
+      loading = false;
       return;
     }
     loading = true;
@@ -119,8 +126,11 @@
       const result = await api.get<{ data: StaffMember[] }>(
         `/properties/${propertyId}/staff`,
       );
+      if (sequence !== loadSequence) return;
       staff = result.data;
+      rosterPropertyId = propertyId;
     } catch (err) {
+      if (sequence !== loadSequence) return;
       error =
         err instanceof ApiError && err.status === 403
           ? "Only an owner may look at the roster of a property."
@@ -128,8 +138,9 @@
             ? err.message
             : "The roster could not be loaded.";
       staff = [];
+      rosterPropertyId = null;
     } finally {
-      loading = false;
+      if (sequence === loadSequence) loading = false;
     }
   }
 
@@ -212,7 +223,7 @@
 
   function requestRoleChange(member: StaffMember, nextRole: string) {
     if (nextRole === member.role) return;
-    const propertyId = workspace.currentId;
+    const propertyId = rosterPropertyId;
     if (propertyId === null) return;
     roleTarget = { member, role: nextRole, propertyId };
   }
@@ -245,7 +256,7 @@
   }
 
   function requestResetPassword(member: StaffMember) {
-    const propertyId = workspace.currentId;
+    const propertyId = rosterPropertyId;
     if (propertyId === null) return;
     resetTarget = { member, propertyId };
   }
@@ -276,7 +287,7 @@
   }
 
   function requestRemove(member: StaffMember) {
-    const propertyId = workspace.currentId;
+    const propertyId = rosterPropertyId;
     if (propertyId === null) return;
     confirmRemove = { member, propertyId };
   }
@@ -312,6 +323,13 @@
 
   $effect(() => {
     const id = workspace.currentId;
+    // Drop the previous property's roster and any pending confirmation before
+    // acting on the newly selected property.
+    staff = [];
+    rosterPropertyId = null;
+    roleTarget = null;
+    resetTarget = null;
+    confirmRemove = null;
     if (id !== null && session.isSignedIn) void load();
   });
 
@@ -419,6 +437,7 @@
                     ? roleTarget.role
                     : member.role}
                   options={roleOptions}
+                  disabled={rosterPropertyId === null}
                   onchange={(next) => requestRoleChange(member, next)}
                 />
               </div>
@@ -443,6 +462,7 @@
                 size="sm"
                 variant="secondary"
                 onclick={() => requestResetPassword(member)}
+                disabled={rosterPropertyId === null}
                 title="Generate temporary password"
               >
                 <KeyRound class="size-3.5 mr-1" />
@@ -452,6 +472,7 @@
                 size="sm"
                 variant="ghost"
                 onclick={() => requestRemove(member)}
+                disabled={rosterPropertyId === null}
                 title="Remove from roster"
               >
                 <UserMinus class="size-3.5 text-error" />

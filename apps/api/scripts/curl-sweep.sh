@@ -24,7 +24,7 @@ trap cleanup EXIT
 # --- helpers ---------------------------------------------------------------
 
 # Extra curl options. CURL_INSECURE=1 accepts a self-signed certificate,
-# which is what the local Caddy configuration uses.
+# which is what the local Traefik configuration uses.
 CURL_OPTS=()
 [ "${CURL_INSECURE:-0}" = "1" ] && CURL_OPTS+=(-k)
 

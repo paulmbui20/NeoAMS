@@ -28,7 +28,7 @@ const Env = s.type({
   BETTER_AUTH_SECRET: s.string(),
   BETTER_AUTH_URL: s.string(),
   PORT: int(3000),
-  TRUST_PROXY: bool(false), // true when behind Caddy/nginx, so IPs (rate limit, audit) are real
+  TRUST_PROXY: bool(false), // true when behind Traefik/nginx, so IPs (rate limit, audit) are real
   BOOKING_HOLD_MINUTES: int(120), // how long an unpaid online booking holds its room
   PROOF_HOLD_HOURS: int(24), // hold extension once the guest submits proof of payment
   // Optional. When set, POST /setup demands this exact token, so an exposed

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/curl-sweep-docker.sh — run the endpoint sweep against the whole
-# Docker stack, through Caddy, exactly as a browser would reach it.
+# Docker stack, through Traefik, exactly as a browser would reach it.
 #
 #   apps/api/scripts/curl-sweep-docker.sh
 #
@@ -17,7 +17,7 @@ export COMPOSE_PROJECT_NAME="$PROJECT"
 echo "--- starting the stack ---"
 docker compose up -d --build
 
-# Wait for Caddy to answer.
+# Wait for Traefik to answer.
 for _ in $(seq 1 60); do
   if curl -fs -o /dev/null -k https://localhost/api/v1/setup/status 2>/dev/null; then
     break

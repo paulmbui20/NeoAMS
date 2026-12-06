@@ -38,8 +38,8 @@ export const createAuth = (db: Db, env: Env) =>
      * Ten attempts a minute per address blunts a brute force just as well,
      * without getting in the way of a busy morning.
      *
-     * The limit is counted per client address. Behind Caddy the address
-     * comes from X-Forwarded-For, which Caddy sets itself and which
+     * The limit is counted per client address. Behind Traefik the address
+     * comes from X-Forwarded-For, which Traefik sets itself and which
      * overwrites anything the client sends.
      */
     rateLimit: {
@@ -52,7 +52,7 @@ export const createAuth = (db: Db, env: Env) =>
         "/change-password": { window: 60, max: 10 },
       },
     },
-    // Cookie configuration: in production (behind Caddy/Traefik) we use
+    // Cookie configuration: in production (behind Traefik) we use
     // SameSite=Lax. In development (separate ports) we need SameSite=None
     // with Secure, which requires HTTPS. For local HTTP development we
     // use a laxer setting that works cross-origin on localhost.
@@ -64,7 +64,7 @@ export const createAuth = (db: Db, env: Env) =>
     },
     advanced: {
       ipAddress: {
-        // Caddy sets X-Forwarded-For. X-Real-IP is the fallback for
+        // Traefik sets X-Forwarded-For. X-Real-IP is the fallback for
         // installations behind nginx.
         ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
       },

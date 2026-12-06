@@ -14,12 +14,12 @@ administrator.
 
 ## Before you start
 
-| What                                   | Why                           |
-| :------------------------------------- | :---------------------------- |
-| A Linux server with Docker             | The production runtime        |
-| A domain name pointing at the server   | Caddy obtains the certificate |
-| Ports 80 and 443 open                  | The web traffic               |
-| A copy of the database taken regularly | The only real backup          |
+| What                                   | Why                             |
+| :------------------------------------- | :------------------------------ |
+| A Linux server with Docker             | The production runtime          |
+| A domain name pointing at the server   | Traefik obtains the certificate |
+| Ports 80 and 443 open                  | The web traffic                 |
+| A copy of the database taken regularly | The only real backup            |
 
 The system stores everything in one SQLite file plus a folder of images.
 Both are small, and both are easy to back up.
@@ -41,7 +41,7 @@ cd neoams
 cp .env.example .env
 ```
 
-Edit `.env`. Three values matter:
+Edit `.env`. These values matter:
 
 ```env
 # A random secret. Never reuse one from a development machine.
@@ -50,11 +50,14 @@ BETTER_AUTH_SECRET=<output of: openssl rand -hex 32>
 # The address the system is reached at.
 PUBLIC_URL=https://lodge.example.com
 
-# The host name Caddy answers for.
+# The host name for the Traefik dashboard.
 DOMAIN=lodge.example.com
 
 # Where the certificate notices go.
 ACME_EMAIL=you@example.com
+
+# Basic-auth credentials for the Traefik dashboard.
+TRAEFIK_AUTH=<output of: htpasswd -nb admin '<password>'>
 ```
 
 `FRONTEND_URL` and `BETTER_AUTH_URL` are both set from `PUBLIC_URL` by the
@@ -67,11 +70,11 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Caddy asks Let's Encrypt for a certificate the first time it starts. It
+Traefik asks Let's Encrypt for a certificate the first time it starts. It
 takes a minute; watch it with:
 
 ```bash
-docker compose logs -f caddy
+docker compose logs -f traefik
 ```
 
 ### 4. Create the first administrator

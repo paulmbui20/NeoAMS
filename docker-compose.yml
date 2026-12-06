@@ -87,7 +87,7 @@ services:
       start_period: 10s
 
   traefik:
-    image: traefik:v3.0
+    image: traefik:v3.8
     restart: unless-stopped
     user: root
     depends_on:
@@ -117,6 +117,8 @@ services:
       - "--accesslog=true"
       - "--accesslog.format=json"
       - "--accesslog.filepath=/var/log/traefik/access.log"
+      # Keep search terms and other query values out of the edge access log.
+      - "--accesslog.fields.queryparameters.defaultmode=drop"
     ports:
       - "80:80"
       - "443:443"

@@ -1065,7 +1065,9 @@
     <Modal
       open={editingProperty !== null}
       title={`Edit Property — ${editingProperty?.name ?? ""}`}
-      onclose={closeEditProperty}
+      onclose={() => {
+        if (!editPropertyBusy) closeEditProperty();
+      }}
       width="max-w-2xl"
     >
       <form
