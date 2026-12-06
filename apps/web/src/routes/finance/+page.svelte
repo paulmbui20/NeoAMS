@@ -105,7 +105,7 @@
       [
         payment.bookingReference,
         payment.guestName,
-        payment.paymentMethod ?? "",
+        payment.paymentMethod?.replace(/_/g, " ") ?? "",
         payment.transactionReferenceCode ?? "",
         paymentLabel(payment.status),
         paymentLabel(payment.type),
@@ -501,6 +501,13 @@
         </div>
       </div>
 
+      {#if q && payments.length < paymentTotal}
+        <p class="mb-3 text-xs text-ink-muted">
+          Search covers the {payments.length} most recent of {paymentTotal}
+          payments in this period. Narrow the dates to search older records.
+        </p>
+      {/if}
+
       {#if payments.length === 0}
         <div class="panel">
           <Empty
@@ -511,8 +518,10 @@
       {:else if filteredPayments.length === 0}
         <div class="panel">
           <Empty
-            title="No payments match your search"
-            description="Try a different booking reference, guest or reference code."
+            title="No loaded payments match your search"
+            description={payments.length < paymentTotal
+              ? `Only the ${payments.length} most recent of ${paymentTotal} payments were searched. Try a different term or narrow the date range to include older payments.`
+              : "Try a different booking reference, guest or reference code."}
           />
         </div>
       {:else}

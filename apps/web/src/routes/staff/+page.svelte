@@ -79,11 +79,21 @@
   let fieldErrors = $state<Record<string, string>>({});
 
   let q = $state("");
-  let confirmRemove = $state<StaffMember | null>(null);
+  let confirmRemove = $state<{
+    member: StaffMember;
+    propertyId: number;
+  } | null>(null);
   let removeBusy = $state(false);
-  let resetTarget = $state<StaffMember | null>(null);
+  let resetTarget = $state<{
+    member: StaffMember;
+    propertyId: number;
+  } | null>(null);
   let resetBusy = $state(false);
-  let roleTarget = $state<{ member: StaffMember; role: string } | null>(null);
+  let roleTarget = $state<{
+    member: StaffMember;
+    role: string;
+    propertyId: number;
+  } | null>(null);
   let roleBusy = $state(false);
 
   const filteredStaff = $derived.by(() => {
@@ -202,18 +212,22 @@
 
   function requestRoleChange(member: StaffMember, nextRole: string) {
     if (nextRole === member.role) return;
-    roleTarget = { member, role: nextRole };
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    roleTarget = { member, role: nextRole, propertyId };
   }
 
   async function applyRoleChange() {
     const target = roleTarget;
-    const propertyId = workspace.currentId;
-    if (target === null || propertyId === null) return;
+    if (target === null) return;
     roleBusy = true;
     try {
-      await api.patch(`/properties/${propertyId}/staff/${target.member.id}`, {
-        role: target.role,
-      });
+      await api.patch(
+        `/properties/${target.propertyId}/staff/${target.member.id}`,
+        {
+          role: target.role,
+        },
+      );
       toast.success(
         "Role changed",
         `${target.member.name} is now ${roleLabel(target.role).toLowerCase()}.`,
@@ -231,20 +245,22 @@
   }
 
   function requestResetPassword(member: StaffMember) {
-    resetTarget = member;
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    resetTarget = { member, propertyId };
   }
 
   async function resetPassword() {
-    const member = resetTarget;
-    const propertyId = workspace.currentId;
-    if (member === null || propertyId === null) return;
+    const target = resetTarget;
+    if (target === null) return;
+    const member = target.member;
     resetBusy = true;
     const generated = `Neo${Math.random().toString(36).slice(2, 8)}${Math.floor(
       Math.random() * 100,
     )}`;
     try {
       await api.post(
-        `/properties/${propertyId}/staff/${member.id}/reset-password`,
+        `/properties/${target.propertyId}/staff/${member.id}/reset-password`,
         { newPassword: generated },
       );
       toast.success(`Temporary password for ${member.name}`, generated);
@@ -260,16 +276,18 @@
   }
 
   function requestRemove(member: StaffMember) {
-    confirmRemove = member;
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    confirmRemove = { member, propertyId };
   }
 
   async function remove() {
-    const member = confirmRemove;
-    const propertyId = workspace.currentId;
-    if (member === null || propertyId === null) return;
+    const target = confirmRemove;
+    if (target === null) return;
+    const member = target.member;
     removeBusy = true;
     try {
-      await api.delete(`/properties/${propertyId}/staff/${member.id}`);
+      await api.delete(`/properties/${target.propertyId}/staff/${member.id}`);
       toast.success("Removed from roster", `${member.name} has been removed.`);
       confirmRemove = null;
       await load();
@@ -610,7 +628,7 @@
 <ConfirmDialog
   open={resetTarget !== null}
   title="Reset password"
-  description={`Generate a temporary password for ${resetTarget?.name ?? "this member"}? Their current password will stop working immediately.`}
+  description={`Generate a temporary password for ${resetTarget?.member.name ?? "this member"}? Their current password will stop working immediately.`}
   confirmLabel="Reset password"
   loading={resetBusy}
   onconfirm={() => void resetPassword()}
@@ -633,7 +651,7 @@
 <ConfirmDialog
   open={confirmRemove !== null}
   title="Remove from roster"
-  description={`Remove ${confirmRemove?.name ?? "this member"} from this property? They will no longer have access.`}
+  description={`Remove ${confirmRemove?.member.name ?? "this member"} from this property? They will no longer have access.`}
   confirmLabel="Remove member"
   loading={removeBusy}
   onconfirm={() => void remove()}

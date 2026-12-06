@@ -47,6 +47,7 @@
 
   let q = $state("");
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let loadSequence = 0;
   let resetTarget = $state<Account | null>(null);
   let resetBusy = $state(false);
   let roleTarget = $state<{ account: Account; role: string } | null>(null);
@@ -63,14 +64,17 @@
   }
 
   async function load() {
+    const requestId = ++loadSequence;
     loading = true;
     error = null;
     try {
       const userResult = await api.get<{ data: Account[] }>("/admin/users", {
-        query: { limit: 100, offset: 0, q: q.trim() || undefined },
+        query: { limit: 100, offset: 0, q: q.trim().slice(0, 60) || undefined },
       });
+      if (requestId !== loadSequence) return;
       accounts = userResult.data;
     } catch (err) {
+      if (requestId !== loadSequence) return;
       error =
         err instanceof ApiError && err.status === 403
           ? "This area is for system administrators."
@@ -79,7 +83,7 @@
             : "Accounts could not be loaded.";
       accounts = [];
     } finally {
-      loading = false;
+      if (requestId === loadSequence) loading = false;
     }
   }
 
@@ -250,8 +254,22 @@
 </PageHeader>
 
 {#if error}
-  <div class="panel p-6">
-    <p class="text-sm text-error">{error}</p>
+  <div class="space-y-4">
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        oninput={searchAccounts}
+        placeholder="Search name or email…"
+        label="Search accounts"
+        class="sm:max-w-xs"
+        maxlength={60}
+      />
+    </div>
+    <div class="panel p-6">
+      <p class="text-sm text-error">{error}</p>
+    </div>
   </div>
 {:else}
   <div class="space-y-4">
@@ -264,6 +282,7 @@
         placeholder="Search name or email…"
         label="Search accounts"
         class="sm:max-w-xs"
+        maxlength={60}
       />
       <p class="text-xs text-ink-muted">
         {accounts.length} account{accounts.length === 1 ? "" : "s"}

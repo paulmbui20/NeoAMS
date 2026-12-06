@@ -212,7 +212,9 @@
   }
 
   async function uploadImage() {
-    if (!imageFile || !imageTarget) {
+    const file = imageFile;
+    const target = imageTarget;
+    if (!file || !target) {
       toast.error("Choose an image file to upload.");
       return;
     }
@@ -221,8 +223,10 @@
       toast.error("Select a property first.");
       return;
     }
+    const altText = imageAltText.trim();
+    const isPrimary = imageIsPrimary;
     const formData = new FormData();
-    formData.append("file", imageFile);
+    formData.append("file", file);
     saving = true;
     let uploaded: { filename: string; url: string } | null = null;
     try {
@@ -232,13 +236,13 @@
       );
       try {
         const endpoint =
-          imageTarget.kind === "property"
+          target.kind === "property"
             ? `/properties/${propertyId}/images`
-            : `/properties/${propertyId}/room-types/${imageTarget.roomTypeId}/images`;
+            : `/properties/${propertyId}/room-types/${target.roomTypeId}/images`;
         await api.post(endpoint, {
           imageUrl: uploaded.url,
-          altText: imageAltText.trim() || undefined,
-          isPrimary: imageIsPrimary,
+          altText: altText || undefined,
+          isPrimary,
         });
       } catch (associationError) {
         try {
@@ -344,7 +348,11 @@
       {:else}
         <Card>
           <Empty
-            title={q ? "No images match your search" : "No room types"}
+            title={q
+              ? filteredPropertyImages.length > 0
+                ? "No room types match your search"
+                : "No images match your search"
+              : "No room types"}
             description={q
               ? "Try a different room type or alt text."
               : "Add room types from the Room Types page to manage their images."}
@@ -358,7 +366,9 @@
 <Modal
   open={uploadOpen}
   title={`Upload image — ${uploadTargetLabel}`}
-  onclose={closeUpload}
+  onclose={() => {
+    if (!saving) closeUpload();
+  }}
   width="max-w-lg"
 >
   <form

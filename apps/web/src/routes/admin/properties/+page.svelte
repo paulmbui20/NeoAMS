@@ -637,7 +637,9 @@
     <Modal
       open={addingProperty}
       title={`Create Property — Step ${propertyStep} of 3`}
-      onclose={() => (addingProperty = false)}
+      onclose={() => {
+        if (!propertyBusy) addingProperty = false;
+      }}
       width="max-w-2xl"
     >
       {#if hasRestoredDraft}

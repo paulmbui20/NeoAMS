@@ -92,6 +92,7 @@
   }
 
   function openAddRoomType() {
+    if (roomTypeBusy) return;
     editingRoomType = null;
     roomTypeForm = {
       name: "",
@@ -107,6 +108,7 @@
   }
 
   function openEditRoomType(type: RoomType) {
+    if (roomTypeBusy) return;
     editingRoomType = type;
     roomTypeForm = {
       name: type.name,
@@ -387,7 +389,9 @@
 <Modal
   open={formOpen}
   title={editingRoomType ? "Edit Room Category" : "New Room Category"}
-  onclose={closeRoomTypeForm}
+  onclose={() => {
+    if (!roomTypeBusy) closeRoomTypeForm();
+  }}
   width="max-w-2xl"
 >
   <form

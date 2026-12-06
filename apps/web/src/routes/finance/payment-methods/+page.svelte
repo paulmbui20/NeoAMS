@@ -101,6 +101,7 @@
   }
 
   function openPaymentOption(option?: PaymentOption) {
+    if (paymentOptionBusy) return;
     editingPaymentOptionId = option?.id ?? null;
     editorOpen = true;
     paymentOptionForm = option
@@ -371,7 +372,9 @@
   title={editingPaymentOptionId === null
     ? "Add payment method"
     : "Edit payment method"}
-  onclose={closeEditor}
+  onclose={() => {
+    if (!paymentOptionBusy) closeEditor();
+  }}
   width="max-w-2xl"
 >
   <form

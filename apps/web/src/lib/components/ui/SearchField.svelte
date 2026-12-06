@@ -13,6 +13,8 @@
     class?: string;
     /** Called when the term changes, for searches that run on the server. */
     oninput?: () => void;
+    /** Maximum number of characters accepted, for bounded server queries. */
+    maxlength?: number;
   };
 
   let {
@@ -21,6 +23,7 @@
     label = "Search",
     class: className = "",
     oninput,
+    maxlength,
   }: Props = $props();
 </script>
 
@@ -35,6 +38,7 @@
     {placeholder}
     aria-label={label}
     {oninput}
+    {maxlength}
     class="h-9 w-full rounded-md border border-line-strong bg-surface pr-9 pl-9 text-sm text-ink transition-colors duration-100 placeholder:text-ink-faint focus:border-accent [&::-webkit-search-cancel-button]:hidden"
   />
   {#if value}

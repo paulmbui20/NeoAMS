@@ -51,6 +51,7 @@
   let error = $state<string | null>(null);
   let q = $state("");
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let loadSequence = 0;
 
   function searchGuests() {
     if (searchTimer) clearTimeout(searchTimer);
@@ -68,17 +69,23 @@
   );
 
   async function load() {
+    const requestId = ++loadSequence;
     loading = true;
     error = null;
     try {
       const [guestPage, propertyPage] = await Promise.all([
         api.get<Page<LegacyDeskGuest>>("/admin/legacy-desk-guests", {
-          query: { limit: LIMIT, offset, q: q.trim() || undefined },
+          query: {
+            limit: LIMIT,
+            offset,
+            q: q.trim().slice(0, 60) || undefined,
+          },
         }),
         api.get<Page<Property>>("/admin/properties", {
           query: { limit: 100, offset: 0 },
         }),
       ]);
+      if (requestId !== loadSequence) return;
       guests = guestPage.data;
       properties = propertyPage.data;
       total = guestPage.meta.total;
@@ -88,6 +95,7 @@
       }
       selectedProperties = nextSelections;
     } catch (err) {
+      if (requestId !== loadSequence) return;
       error =
         err instanceof ApiError && err.status === 403
           ? "This area is for system administrators."
@@ -98,7 +106,7 @@
       properties = [];
       total = 0;
     } finally {
-      loading = false;
+      if (requestId === loadSequence) loading = false;
     }
   }
 
@@ -161,6 +169,7 @@
     placeholder="Search by name, email or phone…"
     label="Search legacy desk guests"
     class="sm:max-w-xs"
+    maxlength={60}
   />
 </div>
 

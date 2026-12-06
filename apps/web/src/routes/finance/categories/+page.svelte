@@ -77,12 +77,14 @@
   }
 
   function newCategory() {
+    if (categoryBusy) return;
     editingCategoryId = null;
     categoryForm = { name: "", description: "" };
     editorOpen = true;
   }
 
   function editCategory(category: ExpenseCategory) {
+    if (categoryBusy) return;
     editingCategoryId = category.id;
     categoryForm = {
       name: category.name,
@@ -290,7 +292,9 @@
 <Modal
   open={editorOpen}
   title={editingCategoryId !== null ? "Edit Category" : "New Category"}
-  onclose={closeEditor}
+  onclose={() => {
+    if (!categoryBusy) closeEditor();
+  }}
   width="max-w-lg"
 >
   <form

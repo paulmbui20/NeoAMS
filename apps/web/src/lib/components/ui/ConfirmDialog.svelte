@@ -39,7 +39,14 @@
   }: Props = $props();
 </script>
 
-<Modal {open} {title} onclose={oncancel} width="max-w-md">
+<Modal
+  {open}
+  {title}
+  onclose={() => {
+    if (!loading) oncancel();
+  }}
+  width="max-w-md"
+>
   <div class="flex items-start gap-3">
     <span
       class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full {tone ===
@@ -66,7 +73,12 @@
 
   {#snippet footer()}
     <div class="flex justify-end gap-2">
-      <Button variant="secondary" onclick={oncancel} disabled={loading}>
+      <Button
+        variant="secondary"
+        onclick={oncancel}
+        disabled={loading}
+        data-autofocus
+      >
         {cancelLabel}
       </Button>
       <Button

@@ -181,6 +181,7 @@
   }
 
   function openAddExpense() {
+    if (expenseBusy || editExpenseBusy) return;
     void loadCategories();
     editingExpense = null;
     const saved = expenseDraft.load();
@@ -282,6 +283,7 @@
   }
 
   function openEditExpense(e: Expense) {
+    if (expenseBusy || editExpenseBusy) return;
     addingExpense = false;
     editingExpense = e;
     editExpenseForm = {
@@ -428,6 +430,13 @@
       </p>
     </div>
 
+    {#if q && expenses.length < expenseTotal}
+      <p class="text-xs text-ink-muted">
+        Search covers the {expenses.length} most recent of {expenseTotal}
+        expenses in this period. Narrow the dates to search older records.
+      </p>
+    {/if}
+
     {#if error}
       <div class="panel p-6">
         <p class="text-sm text-error">{error}</p>
@@ -446,8 +455,10 @@
     {:else if filteredExpenses.length === 0}
       <div class="panel">
         <Empty
-          title="No expenses match your search"
-          description="Try a different description, category or reference."
+          title="No loaded expenses match your search"
+          description={expenses.length < expenseTotal
+            ? `Only the ${expenses.length} most recent of ${expenseTotal} expenses were searched. Try a different term or narrow the date range to include older expenses.`
+            : "Try a different description, category or reference."}
         />
       </div>
     {:else}
@@ -507,7 +518,9 @@
 <Modal
   open={addingExpense}
   title="Record Expense"
-  onclose={() => (addingExpense = false)}
+  onclose={() => {
+    if (!expenseBusy) addingExpense = false;
+  }}
   width="max-w-2xl"
 >
   {#if hasRestoredExpenseDraft}
@@ -647,7 +660,9 @@
 <Modal
   open={editingExpense !== null}
   title="Edit Expense"
-  onclose={closeEditExpense}
+  onclose={() => {
+    if (!editExpenseBusy) closeEditExpense();
+  }}
   width="max-w-2xl"
 >
   <form
