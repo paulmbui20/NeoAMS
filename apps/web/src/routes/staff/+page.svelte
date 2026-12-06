@@ -80,6 +80,8 @@
   let tempPassword = $state("");
   let role = $state("staff");
   let busy = $state(false);
+  let addSequence = 0;
+  let addReconciling = $state(false);
   let fieldErrors = $state<Record<string, string>>({});
 
   let q = $state("");
@@ -190,34 +192,90 @@
     event.preventDefault();
     const propertyId = workspace.currentId;
     if (propertyId === null || !check()) return;
+
+    // The request that owns this submission. A newer submission increments the
+    // sequence, so an earlier one cannot clear its busy state or close its
+    // modal.
+    const request = ++addSequence;
+    const submittedMode = mode;
+    const submittedUserId = selectedUserId;
+    const submittedEmail = email.trim();
+    const submittedName = name.trim();
+    const submittedRole = role;
+
     busy = true;
+    let added = false;
+    let timedOut = false;
+    const controller = new AbortController();
+    // Bound the POST so a stalled request cannot trap the dialog.
+    const timer = setTimeout(() => controller.abort(), 20_000);
     try {
       const payload =
-        mode === "existing"
-          ? { userId: selectedUserId, role }
+        submittedMode === "existing"
+          ? { userId: submittedUserId, role: submittedRole }
           : {
-              name: name.trim(),
-              email: email.trim(),
+              name: submittedName,
+              email: submittedEmail,
               tempPassword,
-              role,
+              role: submittedRole,
             };
 
-      await api.post(`/properties/${propertyId}/staff`, payload);
+      await api.post(`/properties/${propertyId}/staff`, payload, {
+        signal: controller.signal,
+      });
+      added = true;
       toast.success(
         "Added to roster",
-        mode === "new"
-          ? `${name.trim()} must change the temporary password before working.`
+        submittedMode === "new"
+          ? `${submittedName} must change the temporary password before working.`
           : "User assigned to property.",
       );
-      adding = false;
-      await load();
     } catch (err) {
-      toast.error(
-        "Could not add staff member",
-        err instanceof ApiError ? err.message : "Please try again.",
-      );
+      if ((err as Error)?.name === "AbortError") {
+        timedOut = true;
+        addReconciling = true;
+        toast.error(
+          "No answer from the server",
+          "The request timed out. The roster will be refreshed; check it before trying again.",
+        );
+      } else {
+        toast.error(
+          "Could not add staff member",
+          err instanceof ApiError ? err.message : "Please try again.",
+        );
+      }
     } finally {
-      busy = false;
+      clearTimeout(timer);
+      if (request === addSequence) busy = false;
+    }
+
+    if (request !== addSequence) return;
+
+    // The POST is done, so the dialog may close while the roster reloads.
+    if (added) adding = false;
+
+    // A timed-out POST may still have added the member. Reload and look for the
+    // person before reporting a failure, so the dialog does not invite a retry
+    // for a submission that actually landed.
+    if (added || timedOut) {
+      await load();
+      if (timedOut && request === addSequence) {
+        const mine = staff.some((member) =>
+          submittedMode === "existing"
+            ? member.userId === submittedUserId
+            : member.email.toLowerCase() === submittedEmail.toLowerCase(),
+        );
+        addReconciling = false;
+        if (mine) {
+          adding = false;
+          toast.success(
+            "Added to roster",
+            submittedMode === "new"
+              ? `${submittedName} must change the temporary password before working.`
+              : "User assigned to property.",
+          );
+        }
+      }
     }
   }
 
@@ -640,7 +698,7 @@
         form="add-staff-form"
         type="submit"
         loading={busy}
-        disabled={busy}
+        disabled={busy || addReconciling}
       >
         Add to Roster
       </Button>

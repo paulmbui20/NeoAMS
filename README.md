@@ -74,7 +74,6 @@ apps/
 └── packages/
     └── shared/             # enums, permissions, validators, pricing, errors
 deploy/
-├── traefik.json            # production routes
 ├── traefik-local.yml       # local Traefik configuration
 ├── traefik-dynamic-local.yml # local routes and mkcert certificate
 scripts/
