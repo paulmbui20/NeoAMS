@@ -12,11 +12,13 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
     centsToShillings,
@@ -25,7 +27,7 @@
     shillingsToCents,
   } from "$lib/ui/status";
   import { createDraft } from "$lib/utils/draft";
-  import { Plus, Pencil } from "lucide-svelte";
+  import { Plus, Pencil, RefreshCw } from "lucide-svelte";
 
   type Expense = {
     id: number;
@@ -101,6 +103,24 @@
   });
   let editExpenseBusy = $state(false);
 
+  let q = $state("");
+
+  const filteredExpenses = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return expenses;
+    return expenses.filter((expense) =>
+      [
+        expense.description,
+        expense.categoryName,
+        expense.reference ?? "",
+        expense.paymentMethod?.replace(/_/g, " ") ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
+
   const paymentMethodOptions = [
     { value: "mpesa", label: "M-PESA" },
     { value: "cash", label: "Cash" },
@@ -161,6 +181,7 @@
   }
 
   function openAddExpense() {
+    if (expenseBusy || editExpenseBusy) return;
     void loadCategories();
     editingExpense = null;
     const saved = expenseDraft.load();
@@ -262,6 +283,7 @@
   }
 
   function openEditExpense(e: Expense) {
+    if (expenseBusy || editExpenseBusy) return;
     addingExpense = false;
     editingExpense = e;
     editExpenseForm = {
@@ -345,11 +367,22 @@
   description="Record and track operational expenses across categories."
 >
   {#snippet actions()}
-    {#if workspace.currentId && !addingExpense}
-      <Button onclick={openAddExpense}>
-        <Plus class="size-4 mr-1.5" />
-        Record Expense
-      </Button>
+    {#if workspace.currentId}
+      <div class="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          onclick={() => void load()}
+          disabled={loading}
+          title="Refresh expenses"
+        >
+          <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+          <span class="sr-only">Refresh</span>
+        </Button>
+        <Button onclick={openAddExpense}>
+          <Plus class="size-4 mr-1.5" />
+          Record Expense
+        </Button>
+      </div>
     {/if}
   {/snippet}
 </PageHeader>
@@ -363,6 +396,12 @@
     <div
       class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
     >
+      <SearchField
+        bind:value={q}
+        placeholder="Search expenses…"
+        label="Search expenses"
+        class="sm:max-w-xs"
+      />
       <form
         class="grid min-w-0 grid-cols-2 items-end gap-2 sm:flex"
         onsubmit={(e) => {
@@ -386,262 +425,16 @@
           Filter
         </Button>
       </form>
-      <p class="text-xs text-ink-muted">
+      <p class="whitespace-nowrap text-xs text-ink-muted">
         {expenseTotal} expense{expenseTotal === 1 ? "" : "s"}
       </p>
     </div>
 
-    {#if addingExpense}
-      <Card title="Record Expense">
-        {#if hasRestoredExpenseDraft}
-          <div
-            class="mb-4 flex items-center justify-between rounded-lg bg-surface-muted p-2.5 text-xs border border-line"
-          >
-            <span class="text-ink-muted">Restored saved draft.</span>
-            <button
-              type="button"
-              class="text-error hover:underline font-medium cursor-pointer"
-              onclick={discardExpenseDraft}
-            >
-              Discard
-            </button>
-          </div>
-        {/if}
-
-        <form
-          class="grid gap-3 sm:grid-cols-2"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void submitCreateExpense();
-          }}
-        >
-          <Field label="Category" error={expenseErrors.categoryId} required>
-            {#snippet children({ id, describedBy, invalid })}
-              <Select
-                {id}
-                {describedBy}
-                bind:value={expenseForm.categoryId}
-                options={expenseCategories.map((c) => ({
-                  value: String(c.id),
-                  label: c.name,
-                }))}
-                error={invalid ? expenseErrors.categoryId : null}
-                onchange={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <Field
-            label="Amount (KES)"
-            error={expenseErrors.amountCents}
-            required
-          >
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                type="number"
-                min="0.01"
-                max="1000000"
-                step="0.01"
-                required
-                bind:value={expenseForm.amountShillings}
-                error={invalid ? expenseErrors.amountCents : null}
-                oninput={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <div class="sm:col-span-2">
-            <Field
-              label="Description"
-              error={expenseErrors.description}
-              required
-            >
-              {#snippet children({ id, describedBy, invalid })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={expenseForm.description}
-                  placeholder="e.g. Monthly Water Bill, Laundry Supplies"
-                  error={invalid ? expenseErrors.description : null}
-                  oninput={saveExpenseProgress}
-                />
-              {/snippet}
-            </Field>
-          </div>
-
-          <Field
-            label="Expense Date"
-            error={expenseErrors.expenseDate}
-            required
-          >
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                type="date"
-                bind:value={expenseForm.expenseDate}
-                error={invalid ? expenseErrors.expenseDate : null}
-                onchange={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Payment Method">
-            {#snippet children({ id, describedBy })}
-              <Select
-                {id}
-                {describedBy}
-                bind:value={expenseForm.paymentMethod}
-                options={paymentMethodOptions}
-                onchange={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Receipt / Ref Code">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={expenseForm.reference}
-                placeholder="Optional M-PESA or receipt number"
-                oninput={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Notes">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={expenseForm.notes}
-                placeholder="Additional details…"
-                oninput={saveExpenseProgress}
-              />
-            {/snippet}
-          </Field>
-
-          <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              onclick={() => (addingExpense = false)}
-              disabled={expenseBusy}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={expenseBusy} disabled={expenseBusy}>
-              Save Expense
-            </Button>
-          </div>
-        </form>
-      </Card>
-    {/if}
-
-    {#if editingExpense}
-      <Card title="Edit Expense">
-        <form
-          class="grid gap-3 sm:grid-cols-2"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void submitEditExpense();
-          }}
-        >
-          <Field label="Category" required>
-            {#snippet children({ id, describedBy })}
-              <Select
-                {id}
-                {describedBy}
-                bind:value={editExpenseForm.categoryId}
-                options={expenseCategories.map((c) => ({
-                  value: String(c.id),
-                  label: c.name,
-                }))}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Amount (KES)" required>
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="number"
-                min="0.01"
-                max="1000000"
-                step="0.01"
-                required
-                bind:value={editExpenseForm.amountShillings}
-              />
-            {/snippet}
-          </Field>
-
-          <div class="sm:col-span-2">
-            <Field label="Description" required>
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={editExpenseForm.description}
-                />
-              {/snippet}
-            </Field>
-          </div>
-
-          <Field label="Expense Date" required>
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="date"
-                bind:value={editExpenseForm.expenseDate}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Payment Method">
-            {#snippet children({ id, describedBy })}
-              <Select
-                {id}
-                {describedBy}
-                bind:value={editExpenseForm.paymentMethod}
-                options={paymentMethodOptions}
-              />
-            {/snippet}
-          </Field>
-
-          <div class="sm:col-span-2">
-            <Field label="Reference">
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={editExpenseForm.reference}
-                />
-              {/snippet}
-            </Field>
-          </div>
-
-          <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              onclick={closeEditExpense}
-              disabled={editExpenseBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              loading={editExpenseBusy}
-              disabled={editExpenseBusy}
-            >
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </Card>
+    {#if q && expenses.length < expenseTotal}
+      <p class="text-xs text-ink-muted">
+        Search covers the {expenses.length} most recent of {expenseTotal}
+        expenses in this period. Narrow the dates to search older records.
+      </p>
     {/if}
 
     {#if error}
@@ -659,76 +452,308 @@
           description="Click 'Record Expense' to log operational costs."
         />
       </div>
+    {:else if filteredExpenses.length === 0}
+      <div class="panel">
+        <Empty
+          title="No loaded expenses match your search"
+          description={expenses.length < expenseTotal
+            ? `Only the ${expenses.length} most recent of ${expenseTotal} expenses were searched. Try a different term or narrow the date range to include older expenses.`
+            : "Try a different description, category or reference."}
+        />
+      </div>
     {:else}
-      <Card padded={false}>
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-sm">
-            <thead class="border-b border-line bg-surface-muted">
-              <tr class="text-left">
-                <th class="px-4 py-2.5 font-medium text-ink-700">Date</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Description</th
-                >
-                <th class="px-4 py-2.5 font-medium text-ink-700">Category</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Method</th>
-                <th
-                  class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  data-numeric
-                >
-                  Amount
-                </th>
-                <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  >Actions</th
-                >
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-line">
-              {#each expenses as expense (expense.id)}
-                <tr class="hover:bg-surface-muted transition-colors">
-                  <td
-                    class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap"
-                  >
-                    {formatDate(expense.expenseDate)}
-                  </td>
-                  <td class="px-4 py-3">
-                    <span class="font-medium text-ink"
-                      >{expense.description}</span
-                    >
-                    {#if expense.reference}
-                      <span
-                        class="mt-0.5 block font-mono text-xs text-ink-faint"
-                      >
-                        Ref: {expense.reference}
-                      </span>
-                    {/if}
-                  </td>
-                  <td class="px-4 py-3 text-ink-muted">
-                    <Badge tone="neutral">{expense.categoryName}</Badge>
-                  </td>
-                  <td class="px-4 py-3 text-xs text-ink-muted capitalize">
-                    {expense.paymentMethod?.replace(/_/g, " ") ?? "—"}
-                  </td>
-                  <td
-                    class="px-4 py-3 text-right font-medium text-ink tabular-nums"
-                    data-numeric
-                  >
-                    {formatMoney(expense.amountCents)}
-                  </td>
-                  <td class="px-4 py-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditExpense(expense)}
-                      title="Edit expense"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Table
+        label="Expenses"
+        minWidth="58rem"
+        columns={[
+          { key: "date", label: "Date" },
+          { key: "description", label: "Description" },
+          { key: "category", label: "Category" },
+          { key: "method", label: "Method" },
+          { key: "amount", label: "Amount", align: "right" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={filteredExpenses}
+      >
+        {#snippet row(expense)}
+          <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
+            {formatDate(expense.expenseDate)}
+          </td>
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{expense.description}</span>
+            {#if expense.reference}
+              <span class="mt-0.5 block font-mono text-xs text-ink-faint">
+                Ref: {expense.reference}
+              </span>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            <Badge tone="neutral">{expense.categoryName}</Badge>
+          </td>
+          <td class="px-4 py-3 text-xs text-ink-muted capitalize">
+            {expense.paymentMethod?.replace(/_/g, " ") ?? "—"}
+          </td>
+          <td
+            class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+            data-numeric
+          >
+            {formatMoney(expense.amountCents)}
+          </td>
+          <td class="px-4 py-3 text-right">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditExpense(expense)}
+              title="Edit expense"
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}
+
+<Modal
+  open={addingExpense}
+  title="Record Expense"
+  onclose={() => {
+    if (!expenseBusy) addingExpense = false;
+  }}
+  width="max-w-2xl"
+>
+  {#if hasRestoredExpenseDraft}
+    <div
+      class="mb-4 flex items-center justify-between rounded-lg bg-surface-muted p-2.5 text-xs border border-line"
+    >
+      <span class="text-ink-muted">Restored saved draft.</span>
+      <button
+        type="button"
+        class="text-error hover:underline font-medium cursor-pointer"
+        onclick={discardExpenseDraft}
+      >
+        Discard
+      </button>
+    </div>
+  {/if}
+
+  <form
+    class="grid gap-3 sm:grid-cols-2"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void submitCreateExpense();
+    }}
+  >
+    <Field label="Category" error={expenseErrors.categoryId} required>
+      {#snippet children({ id, describedBy, invalid })}
+        <Select
+          {id}
+          {describedBy}
+          bind:value={expenseForm.categoryId}
+          options={expenseCategories.map((c) => ({
+            value: String(c.id),
+            label: c.name,
+          }))}
+          error={invalid ? expenseErrors.categoryId : null}
+          onchange={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Amount (KES)" error={expenseErrors.amountCents} required>
+      {#snippet children({ id, describedBy, invalid })}
+        <Input
+          {id}
+          {describedBy}
+          type="number"
+          min="0.01"
+          max="1000000"
+          step="0.01"
+          required
+          bind:value={expenseForm.amountShillings}
+          error={invalid ? expenseErrors.amountCents : null}
+          oninput={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <div class="sm:col-span-2">
+      <Field label="Description" error={expenseErrors.description} required>
+        {#snippet children({ id, describedBy, invalid })}
+          <Input
+            {id}
+            {describedBy}
+            bind:value={expenseForm.description}
+            placeholder="e.g. Monthly Water Bill, Laundry Supplies"
+            error={invalid ? expenseErrors.description : null}
+            oninput={saveExpenseProgress}
+          />
+        {/snippet}
+      </Field>
+    </div>
+
+    <Field label="Expense Date" error={expenseErrors.expenseDate} required>
+      {#snippet children({ id, describedBy, invalid })}
+        <Input
+          {id}
+          {describedBy}
+          type="date"
+          bind:value={expenseForm.expenseDate}
+          error={invalid ? expenseErrors.expenseDate : null}
+          onchange={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Payment Method">
+      {#snippet children({ id, describedBy })}
+        <Select
+          {id}
+          {describedBy}
+          bind:value={expenseForm.paymentMethod}
+          options={paymentMethodOptions}
+          onchange={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Receipt / Ref Code">
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          bind:value={expenseForm.reference}
+          placeholder="Optional M-PESA or receipt number"
+          oninput={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Notes">
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          bind:value={expenseForm.notes}
+          placeholder="Additional details…"
+          oninput={saveExpenseProgress}
+        />
+      {/snippet}
+    </Field>
+
+    <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+      <Button
+        variant="secondary"
+        onclick={() => (addingExpense = false)}
+        disabled={expenseBusy}
+      >
+        Cancel
+      </Button>
+      <Button type="submit" loading={expenseBusy} disabled={expenseBusy}>
+        Save Expense
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<Modal
+  open={editingExpense !== null}
+  title="Edit Expense"
+  onclose={() => {
+    if (!editExpenseBusy) closeEditExpense();
+  }}
+  width="max-w-2xl"
+>
+  <form
+    class="grid gap-3 sm:grid-cols-2"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void submitEditExpense();
+    }}
+  >
+    <Field label="Category" required>
+      {#snippet children({ id, describedBy })}
+        <Select
+          {id}
+          {describedBy}
+          bind:value={editExpenseForm.categoryId}
+          options={expenseCategories.map((c) => ({
+            value: String(c.id),
+            label: c.name,
+          }))}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Amount (KES)" required>
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          type="number"
+          min="0.01"
+          max="1000000"
+          step="0.01"
+          required
+          bind:value={editExpenseForm.amountShillings}
+        />
+      {/snippet}
+    </Field>
+
+    <div class="sm:col-span-2">
+      <Field label="Description" required>
+        {#snippet children({ id, describedBy })}
+          <Input {id} {describedBy} bind:value={editExpenseForm.description} />
+        {/snippet}
+      </Field>
+    </div>
+
+    <Field label="Expense Date" required>
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          type="date"
+          bind:value={editExpenseForm.expenseDate}
+        />
+      {/snippet}
+    </Field>
+
+    <Field label="Payment Method">
+      {#snippet children({ id, describedBy })}
+        <Select
+          {id}
+          {describedBy}
+          bind:value={editExpenseForm.paymentMethod}
+          options={paymentMethodOptions}
+        />
+      {/snippet}
+    </Field>
+
+    <div class="sm:col-span-2">
+      <Field label="Reference">
+        {#snippet children({ id, describedBy })}
+          <Input {id} {describedBy} bind:value={editExpenseForm.reference} />
+        {/snippet}
+      </Field>
+    </div>
+
+    <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+      <Button
+        variant="secondary"
+        onclick={closeEditExpense}
+        disabled={editExpenseBusy}
+      >
+        Cancel
+      </Button>
+      <Button
+        type="submit"
+        loading={editExpenseBusy}
+        disabled={editExpenseBusy}
+      >
+        Save Changes
+      </Button>
+    </div>
+  </form>
+</Modal>

@@ -17,8 +17,8 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -712,113 +712,98 @@
       />
     </div>
   {:else}
-    <Card padded={false}>
-      <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-sm">
-          <thead class="border-b border-line bg-surface-muted">
-            <tr class="text-left">
-              <th class="px-4 py-2.5 font-medium text-ink-700">Reference</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Guest</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Room</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Dates</th>
-              <th
-                class="px-4 py-2.5 text-right font-medium text-ink-700"
-                data-numeric
+    <Table
+      label="Bookings"
+      minWidth="64rem"
+      columns={[
+        { key: "reference", label: "Reference" },
+        { key: "guest", label: "Guest" },
+        { key: "room", label: "Room" },
+        { key: "dates", label: "Dates" },
+        { key: "total", label: "Total", align: "right" },
+        { key: "status", label: "Status" },
+        { key: "actions", label: "Actions", align: "right" },
+      ]}
+      rows={bookings}
+    >
+      {#snippet row(booking)}
+        <td class="px-4 py-3">
+          <span class="font-medium text-ink">{booking.reference}</span>
+          <span class="mt-0.5 block text-xs text-ink-muted">
+            {booking.source.replace(/_/g, " ")}
+          </span>
+        </td>
+        <td class="px-4 py-3">
+          <span class="text-ink font-medium">{booking.guestName}</span>
+          <span class="mt-0.5 block text-xs text-ink-muted">
+            {booking.guestPhone}
+          </span>
+        </td>
+        <td class="px-4 py-3">
+          <span class="text-ink font-medium">Room {booking.roomNumber}</span>
+          <span class="mt-0.5 block text-xs text-ink-muted">
+            {booking.roomType}
+          </span>
+        </td>
+        <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
+          {formatDate(booking.checkInDate)}
+          <span class="mx-1">→</span>
+          {formatDate(booking.checkOutDate)}
+        </td>
+        <td
+          class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+          data-numeric
+        >
+          {formatMoney(booking.totalCostCents)}
+        </td>
+        <td class="px-4 py-3">
+          <Badge tone={bookingTone(booking.status)}>
+            {bookingLabel(booking.status)}
+          </Badge>
+        </td>
+        <td class="px-4 py-3 text-right">
+          <div class="flex justify-end items-center gap-1.5 whitespace-nowrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => (receiptBookingId = booking.id)}
+              title="Print booking receipt"
+              aria-label={`Print receipt for ${booking.reference}`}
+            >
+              <Receipt class="size-3.5" />
+            </Button>
+            {#if booking.balanceCents > 0}
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openRecordPayment(booking)}
+                title="Record payment"
               >
-                Total
-              </th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Status</th>
-              <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                >Actions</th
+                <CreditCard class="size-3.5 mr-1" />
+                Pay
+              </Button>
+            {/if}
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditBooking(booking)}
+              title="Edit reservation"
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+            {#each nextActions(booking) as act (act.action)}
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => transition(booking, act.action)}
               >
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            {#each bookings as booking (booking.id)}
-              <tr class="hover:bg-surface-muted transition-colors">
-                <td class="px-4 py-3">
-                  <span class="font-medium text-ink">{booking.reference}</span>
-                  <span class="mt-0.5 block text-xs text-ink-muted">
-                    {booking.source.replace(/_/g, " ")}
-                  </span>
-                </td>
-                <td class="px-4 py-3">
-                  <span class="text-ink font-medium">{booking.guestName}</span>
-                  <span class="mt-0.5 block text-xs text-ink-muted">
-                    {booking.guestPhone}
-                  </span>
-                </td>
-                <td class="px-4 py-3">
-                  <span class="text-ink font-medium"
-                    >Room {booking.roomNumber}</span
-                  >
-                  <span class="mt-0.5 block text-xs text-ink-muted">
-                    {booking.roomType}
-                  </span>
-                </td>
-                <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
-                  {formatDate(booking.checkInDate)}
-                  <span class="mx-1">→</span>
-                  {formatDate(booking.checkOutDate)}
-                </td>
-                <td
-                  class="px-4 py-3 text-right font-medium text-ink tabular-nums"
-                  data-numeric
-                >
-                  {formatMoney(booking.totalCostCents)}
-                </td>
-                <td class="px-4 py-3">
-                  <Badge tone={bookingTone(booking.status)}>
-                    {bookingLabel(booking.status)}
-                  </Badge>
-                </td>
-                <td class="px-4 py-3 text-right">
-                  <div class="flex justify-end items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => (receiptBookingId = booking.id)}
-                      title="Print booking receipt"
-                      aria-label={`Print receipt for ${booking.reference}`}
-                    >
-                      <Receipt class="size-3.5" />
-                    </Button>
-                    {#if booking.balanceCents > 0}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onclick={() => openRecordPayment(booking)}
-                        title="Record payment"
-                      >
-                        <CreditCard class="size-3.5 mr-1" />
-                        Pay
-                      </Button>
-                    {/if}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditBooking(booking)}
-                      title="Edit reservation"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                    {#each nextActions(booking) as act (act.action)}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onclick={() => transition(booking, act.action)}
-                      >
-                        {act.label}
-                      </Button>
-                    {/each}
-                  </div>
-                </td>
-              </tr>
+                {act.label}
+              </Button>
             {/each}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+          </div>
+        </td>
+      {/snippet}
+    </Table>
   {/if}
 {/if}
 

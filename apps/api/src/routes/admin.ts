@@ -6,6 +6,7 @@ import {
   BanUser,
   CreateAdminUser,
   CreateProperty,
+  LegacyDeskGuestQuery,
   PageQuery,
   ResetPassword,
   SingleIdParams,
@@ -65,8 +66,8 @@ export const adminRoutes =
       "/legacy-desk-guests",
       { preHandler: requireAdmin },
       async (req) => {
-        const { limit, offset } = parse(PageQuery, req.query);
-        return admin.listLegacyDeskGuests({ limit, offset });
+        const query = parse(LegacyDeskGuestQuery, req.query);
+        return admin.listLegacyDeskGuests(query);
       },
     );
 

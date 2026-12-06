@@ -12,11 +12,15 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import ImageGallery from "$lib/components/catalog/ImageGallery.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
+  import { RefreshCw } from "lucide-svelte";
 
   type RoomType = {
     id: number;
@@ -46,6 +50,41 @@
   let imageFile = $state<File | null>(null);
   let imageAltText = $state("");
   let imageIsPrimary = $state(false);
+
+  let q = $state("");
+  let pendingDelete = $state<{
+    target: ImageTarget;
+    image: ManagedImage;
+  } | null>(null);
+  let deleteBusy = $state(false);
+
+  const filteredPropertyImages = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return propertyImages;
+    return propertyImages.filter((image) =>
+      (image.altText ?? "").toLowerCase().includes(term),
+    );
+  });
+
+  const filteredRoomTypes = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return roomTypes;
+    return roomTypes.filter((type) => {
+      if (type.name.toLowerCase().includes(term)) return true;
+      return (imagesByRoomType[type.id] ?? []).some((image) =>
+        (image.altText ?? "").toLowerCase().includes(term),
+      );
+    });
+  });
+
+  function imagesForRoomType(type: RoomType): ManagedImage[] {
+    const images = imagesByRoomType[type.id] ?? [];
+    const term = q.trim().toLowerCase();
+    if (!term || type.name.toLowerCase().includes(term)) return images;
+    return images.filter((image) =>
+      (image.altText ?? "").toLowerCase().includes(term),
+    );
+  }
 
   const canManageProperty = $derived(
     session.isAdmin || workspace.current?.role === "owner",
@@ -149,22 +188,33 @@
     }
   }
 
-  async function deleteImage(target: ImageTarget, image: ManagedImage) {
-    if (!window.confirm("Delete this image?")) return;
+  function requestDeleteImage(target: ImageTarget, image: ManagedImage) {
+    pendingDelete = { target, image };
+  }
+
+  async function deleteImage() {
+    const pending = pendingDelete;
+    if (pending === null) return;
+    deleteBusy = true;
     try {
-      await api.delete(imageRecordPath(target, image.id));
+      await api.delete(imageRecordPath(pending.target, pending.image.id));
       toast.success("Image deleted");
+      pendingDelete = null;
       await load();
     } catch (err) {
       toast.error(
         "Could not delete image",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      deleteBusy = false;
     }
   }
 
   async function uploadImage() {
-    if (!imageFile || !imageTarget) {
+    const file = imageFile;
+    const target = imageTarget;
+    if (!file || !target) {
       toast.error("Choose an image file to upload.");
       return;
     }
@@ -173,8 +223,10 @@
       toast.error("Select a property first.");
       return;
     }
+    const altText = imageAltText.trim();
+    const isPrimary = imageIsPrimary;
     const formData = new FormData();
-    formData.append("file", imageFile);
+    formData.append("file", file);
     saving = true;
     let uploaded: { filename: string; url: string } | null = null;
     try {
@@ -184,13 +236,13 @@
       );
       try {
         const endpoint =
-          imageTarget.kind === "property"
+          target.kind === "property"
             ? `/properties/${propertyId}/images`
-            : `/properties/${propertyId}/room-types/${imageTarget.roomTypeId}/images`;
+            : `/properties/${propertyId}/room-types/${target.roomTypeId}/images`;
         await api.post(endpoint, {
           imageUrl: uploaded.url,
-          altText: imageAltText.trim() || undefined,
-          isPrimary: imageIsPrimary,
+          altText: altText || undefined,
+          isPrimary,
         });
       } catch (associationError) {
         try {
@@ -227,7 +279,21 @@
 <PageHeader
   title="Images"
   description="Upload and organize images for the property and each room type."
-/>
+>
+  {#snippet actions()}
+    {#if workspace.currentId && canManageProperty}
+      <Button
+        variant="secondary"
+        onclick={() => void load()}
+        disabled={loading}
+        title="Refresh images"
+      >
+        <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+        <span class="sr-only">Refresh</span>
+      </Button>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if !workspace.ready}
   <div class="panel p-6 text-center text-sm text-ink-muted">Loading…</div>
@@ -241,58 +307,12 @@
   </div>
 {:else}
   <div class="space-y-4">
-    {#if uploadOpen && imageTarget}
-      <Card title={`Upload image — ${uploadTargetLabel}`}>
-        <form
-          class="space-y-3"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void uploadImage();
-          }}
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <Field label="Image file" required>
-              {#snippet children({ id, describedBy })}
-                <input
-                  {id}
-                  aria-describedby={describedBy}
-                  class="input w-full"
-                  type="file"
-                  accept="image/*"
-                  required
-                  onchange={(event) =>
-                    (imageFile = event.currentTarget.files?.[0] ?? null)}
-                />
-              {/snippet}
-            </Field>
-            <Field label="Alt text">
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={imageAltText}
-                  placeholder="Describe the image for guests"
-                />
-              {/snippet}
-            </Field>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" bind:checked={imageIsPrimary} />
-            Set as primary image
-          </label>
-          <div class="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onclick={closeUpload} disabled={saving}
-              >Cancel</Button
-            >
-            <Button
-              type="submit"
-              loading={saving}
-              disabled={saving || !imageFile}>Upload</Button
-            >
-          </div>
-        </form>
-      </Card>
-    {/if}
+    <SearchField
+      bind:value={q}
+      placeholder="Search images by room type or alt text…"
+      label="Search images"
+      class="sm:max-w-sm"
+    />
 
     {#if canManageProperty}
       <Card
@@ -300,39 +320,111 @@
         description="These images represent the property in guest-facing views."
       >
         <ImageGallery
-          images={propertyImages}
+          images={filteredPropertyImages}
           target={{ kind: "property" }}
           altDrafts={imageAltDrafts}
           onUpload={() => openImageUpload({ kind: "property" })}
           onSave={saveImageMetadata}
-          onDelete={deleteImage}
+          onDelete={requestDeleteImage}
           onAltDraft={(id, value) => (imageAltDrafts[id] = value)}
         />
       </Card>
     {/if}
 
     <div class="space-y-3">
-      {#each roomTypes as type (type.id)}
+      {#each filteredRoomTypes as type (type.id)}
         <Card title={`${type.name} images`}>
           <ImageGallery
-            images={imagesByRoomType[type.id] ?? []}
+            images={imagesForRoomType(type)}
             target={{ kind: "roomType", roomTypeId: type.id }}
             altDrafts={imageAltDrafts}
             onUpload={() =>
               openImageUpload({ kind: "roomType", roomTypeId: type.id })}
             onSave={saveImageMetadata}
-            onDelete={deleteImage}
+            onDelete={requestDeleteImage}
             onAltDraft={(id, value) => (imageAltDrafts[id] = value)}
           />
         </Card>
       {:else}
         <Card>
           <Empty
-            title="No room types"
-            description="Add room types from the Room Types page to manage their images."
+            title={q
+              ? filteredPropertyImages.length > 0
+                ? "No room types match your search"
+                : "No images match your search"
+              : "No room types"}
+            description={q
+              ? "Try a different room type or alt text."
+              : "Add room types from the Room Types page to manage their images."}
           />
         </Card>
       {/each}
     </div>
   </div>
 {/if}
+
+<Modal
+  open={uploadOpen}
+  title={`Upload image — ${uploadTargetLabel}`}
+  onclose={() => {
+    if (!saving) closeUpload();
+  }}
+  width="max-w-lg"
+>
+  <form
+    class="space-y-3"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void uploadImage();
+    }}
+  >
+    <div class="grid gap-3 sm:grid-cols-2">
+      <Field label="Image file" required>
+        {#snippet children({ id, describedBy })}
+          <input
+            {id}
+            aria-describedby={describedBy}
+            class="input w-full"
+            type="file"
+            accept="image/*"
+            required
+            onchange={(event) =>
+              (imageFile = event.currentTarget.files?.[0] ?? null)}
+          />
+        {/snippet}
+      </Field>
+      <Field label="Alt text">
+        {#snippet children({ id, describedBy })}
+          <Input
+            {id}
+            {describedBy}
+            bind:value={imageAltText}
+            placeholder="Describe the image for guests"
+          />
+        {/snippet}
+      </Field>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-ink">
+      <input type="checkbox" bind:checked={imageIsPrimary} />
+      Set as primary image
+    </label>
+    <div class="flex justify-end gap-2 pt-2">
+      <Button variant="secondary" onclick={closeUpload} disabled={saving}
+        >Cancel</Button
+      >
+      <Button type="submit" loading={saving} disabled={saving || !imageFile}
+        >Upload</Button
+      >
+    </div>
+  </form>
+</Modal>
+
+<ConfirmDialog
+  open={pendingDelete !== null}
+  title="Delete image"
+  description="Delete this image? The file will be removed from the property or room type."
+  confirmLabel="Delete image"
+  loading={deleteBusy}
+  onconfirm={() => void deleteImage()}
+  oncancel={() => (pendingDelete = null)}
+/>

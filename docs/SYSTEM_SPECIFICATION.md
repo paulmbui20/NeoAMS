@@ -34,7 +34,7 @@ The system has two user-facing workflows:
 | Request validation | Superstruct schemas shared by web and API                                  |
 | Database           | SQLite through `bun:sqlite` and Drizzle ORM; migrations run at API startup |
 | Runtime/tooling    | Bun; Node.js is used for the production web build                          |
-| Production edge    | Docker Compose and Caddy; web and API share an origin                      |
+| Production edge    | Docker Compose and Traefik; web and API share an origin                    |
 | Persistent files   | SQLite database plus local image-upload directory                          |
 
 The API is built in `apps/api`; the web client is in `apps/web`; domain types,

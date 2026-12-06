@@ -4,7 +4,10 @@ import fastifyMultipart from "@fastify/multipart";
 import fastifyRateLimit from "@fastify/rate-limit";
 import fastifySwagger from "@fastify/swagger";
 import scalarApiReference from "@scalar/fastify-api-reference";
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, {
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from "fastify";
 import type { Container } from "./container";
 import type { Actor } from "./core/actor";
 import { errorHandler } from "./http/errors";
@@ -27,10 +30,47 @@ import { staffOverviewRoutes } from "./routes/staff/overview";
 import { staffPropertyRoutes } from "./routes/staff/property";
 import { staffReceiptRoutes } from "./routes/staff/receipts";
 
+type RequestLike = {
+  method?: string;
+  url?: string;
+  hostname?: string;
+  ip?: string;
+  remoteAddress?: string;
+  socket?: { remotePort?: number };
+  raw?: RequestLike;
+};
+
+/**
+ * Fastify's default request log includes the full URL, query string and all.
+ * Admin searches can carry guest names, email addresses and phone numbers, so
+ * only the path is logged and sensitive headers are redacted.
+ */
+function loggerOptions(): FastifyServerOptions["logger"] {
+  return {
+    serializers: {
+      req(request: RequestLike) {
+        const raw = request.raw ?? request;
+        const url = typeof raw.url === "string" ? raw.url.split("?")[0] : "";
+        return {
+          method: raw.method,
+          url,
+          hostname: request.hostname ?? raw.hostname,
+          remoteAddress: request.ip ?? raw.remoteAddress,
+          remotePort: raw.socket?.remotePort ?? request.socket?.remotePort,
+        };
+      },
+    },
+    redact: {
+      paths: ["req.headers.authorization", "req.headers.cookie"],
+      censor: "[redacted]",
+    },
+  };
+}
+
 /** Builds the app without listening, so tests can use app.inject(). */
 export function buildApp(c: Container) {
   const app = Fastify({
-    logger: true,
+    logger: loggerOptions(),
     trustProxy: c.env.TRUST_PROXY,
     bodyLimit: 256 * 1024,
   });

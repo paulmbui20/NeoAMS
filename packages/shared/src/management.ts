@@ -80,6 +80,11 @@ export const AdminUserQuery = s.type({
   ...pageShape,
 });
 
+export const LegacyDeskGuestQuery = s.type({
+  q: s.optional(text(1, 60)),
+  ...pageShape,
+});
+
 export const CreateAdminUser = s.object({
   name: text(1, 100),
   email: Email,

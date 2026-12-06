@@ -13,10 +13,10 @@
   import PageHeader from "$lib/components/shell/PageHeader.svelte";
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { ChevronLeft, ChevronRight, Eye, RefreshCw } from "lucide-svelte";
 
   type LogEntry = {
@@ -279,72 +279,64 @@
     />
   </div>
 {:else}
-  <Card padded={false}>
-    <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-sm">
-        <thead class="border-b border-line bg-surface-muted">
-          <tr class="text-left">
-            <th class="px-4 py-2.5 font-medium text-ink-700">When</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Actor</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Action</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Entity</th>
-            <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-              >Details</th
-            >
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-line">
-          {#each entries as entry (entry.id)}
-            <tr class="hover:bg-surface-muted">
-              <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
-                {formatTimestamp(entry.createdAt)}
-              </td>
-              <td class="px-4 py-3">
-                <span class="font-medium text-ink">
-                  {entry.actorName ??
-                    (entry.userId ? "Unknown user" : "System")}
-                </span>
-                {#if entry.actorEmail}
-                  <span class="mt-0.5 block text-xs text-ink-muted">
-                    {entry.actorEmail}
-                  </span>
-                {:else if entry.userId}
-                  <span class="mt-0.5 block font-mono text-xs text-ink-faint">
-                    {entry.userId}
-                  </span>
-                {/if}
-              </td>
-              <td class="px-4 py-3 text-ink">
-                {formatAction(entry.action)}
-              </td>
-              <td class="px-4 py-3 text-ink-muted">
-                {#if entry.entity}
-                  <span class="capitalize">{entry.entity}</span>
-                  {#if entry.entityId !== null}
-                    <span class="ml-1 font-mono text-xs text-ink-faint">
-                      #{entry.entityId}
-                    </span>
-                  {/if}
-                {:else}
-                  —
-                {/if}
-              </td>
-              <td class="px-4 py-3 text-right">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onclick={() => (selectedLog = entry)}
-                >
-                  <Eye class="mr-1 size-3.5" />
-                  View details
-                </Button>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  </Card>
+  <Table
+    label="Audit log"
+    minWidth="58rem"
+    columns={[
+      { key: "when", label: "When" },
+      { key: "actor", label: "Actor" },
+      { key: "action", label: "Action" },
+      { key: "entity", label: "Entity" },
+      { key: "details", label: "Details", align: "right" },
+    ]}
+    rows={entries}
+  >
+    {#snippet row(entry)}
+      <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
+        {formatTimestamp(entry.createdAt)}
+      </td>
+      <td class="px-4 py-3">
+        <span class="font-medium text-ink">
+          {entry.actorName ?? (entry.userId ? "Unknown user" : "System")}
+        </span>
+        {#if entry.actorEmail}
+          <span class="mt-0.5 block text-xs text-ink-muted">
+            {entry.actorEmail}
+          </span>
+        {:else if entry.userId}
+          <span class="mt-0.5 block font-mono text-xs text-ink-faint">
+            {entry.userId}
+          </span>
+        {/if}
+      </td>
+      <td class="px-4 py-3 text-ink">
+        {formatAction(entry.action)}
+      </td>
+      <td class="px-4 py-3 text-ink-muted">
+        {#if entry.entity}
+          <span class="capitalize">{entry.entity}</span>
+          {#if entry.entityId !== null}
+            <span class="ml-1 font-mono text-xs text-ink-faint">
+              #{entry.entityId}
+            </span>
+          {/if}
+        {:else}
+          —
+        {/if}
+      </td>
+      <td class="px-4 py-3 text-right">
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => (selectedLog = entry)}
+          class="whitespace-nowrap"
+        >
+          <Eye class="mr-1 size-3.5" />
+          View details
+        </Button>
+      </td>
+    {/snippet}
+  </Table>
 
   {#if total > LIMIT}
     <div class="mt-4 flex items-center justify-between text-sm text-ink-muted">

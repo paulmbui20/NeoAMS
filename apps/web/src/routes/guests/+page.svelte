@@ -15,11 +15,11 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { bookingLabel, bookingTone, formatDate } from "$lib/ui/status";
@@ -34,7 +34,6 @@
     MapPin,
     Eye,
     Calendar,
-    X,
   } from "lucide-svelte";
 
   type Guest = {
@@ -454,135 +453,132 @@
       />
     </div>
   {:else}
-    <Card padded={false}>
-      <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-sm">
-          <thead class="border-b border-line bg-surface-muted">
-            <tr class="text-left">
-              <th class="px-4 py-2.5 font-medium text-ink-700">Guest Name</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Phone</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Email</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Country</th>
-              <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                >Actions</th
-              >
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            {#each guests as guest (guest.id)}
-              <tr class="hover:bg-surface-muted transition-colors">
-                <td class="px-4 py-3">
-                  <span class="font-medium text-ink">{fullName(guest)}</span>
-                  {#if guest.nationality}
-                    <span class="mt-0.5 block text-xs text-ink-muted">
-                      {guest.nationality}
-                    </span>
-                  {/if}
-                </td>
-                <td class="px-4 py-3 text-ink-muted">{guest.phone}</td>
-                <td class="px-4 py-3 text-ink-muted">{guest.email ?? "—"}</td>
-                <td class="px-4 py-3 text-ink-muted">{guest.country ?? "—"}</td>
-                <td class="px-4 py-3 text-right">
-                  <div class="flex justify-end items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openGuestDetails(guest.id)}
-                      title="View history"
-                    >
-                      <Eye class="size-3.5 mr-1" />
-                      View
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditGuest(guest)}
-                      title="Edit guest profile"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  {/if}
-
-  <!-- Guest Details Drawer/Modal -->
-  {#if openGuest}
-    <div class="mt-6">
-      <Card
-        title={fullName(openGuest)}
-        description={`${openGuest.phone}${openGuest.email ? ` · ${openGuest.email}` : ""}`}
-      >
-        {#snippet actions()}
-          <Button size="sm" variant="ghost" onclick={() => (openGuest = null)}>
-            <X class="size-4 mr-1" />
-            Close
-          </Button>
-        {/snippet}
-
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Country</p>
-            <p class="mt-0.5 text-sm text-ink">{openGuest.country ?? "—"}</p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Nationality</p>
-            <p class="mt-0.5 text-sm text-ink">
-              {openGuest.nationality ?? "—"}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Date of Birth</p>
-            <p class="mt-0.5 text-sm text-ink">
-              {openGuest.dateOfBirth ? formatDate(openGuest.dateOfBirth) : "—"}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Address</p>
-            <p class="mt-0.5 text-sm text-ink">{openGuest.address ?? "—"}</p>
-          </div>
-        </div>
-
-        <div class="mt-5 border-t border-line pt-4">
-          <p
-            class="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-2"
-          >
-            Stay History ({openGuest.bookings.length})
-          </p>
-          {#if openGuest.bookings.length === 0}
-            <p class="text-xs text-ink-muted">
-              No reservations recorded for this guest yet.
-            </p>
-          {:else}
-            <ul class="divide-y divide-line">
-              {#each openGuest.bookings as stay (stay.id)}
-                <li class="flex items-center justify-between py-2 text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono font-medium text-ink"
-                      >{stay.reference}</span
-                    >
-                    <span class="text-ink-muted">
-                      {formatDate(stay.checkInDate)} → {formatDate(
-                        stay.checkOutDate,
-                      )}
-                    </span>
-                  </div>
-                  <Badge tone={bookingTone(stay.status)}>
-                    {bookingLabel(stay.status)}
-                  </Badge>
-                </li>
-              {/each}
-            </ul>
+    <Table
+      label="Guests"
+      minWidth="48rem"
+      columns={[
+        { key: "guest", label: "Guest name" },
+        { key: "phone", label: "Phone" },
+        { key: "email", label: "Email" },
+        { key: "country", label: "Country" },
+        { key: "actions", label: "Actions", align: "right" },
+      ]}
+      rows={guests}
+    >
+      {#snippet row(guest)}
+        <td class="px-4 py-3">
+          <span class="font-medium text-ink">{fullName(guest)}</span>
+          {#if guest.nationality}
+            <span class="mt-0.5 block text-xs text-ink-muted">
+              {guest.nationality}
+            </span>
           {/if}
-        </div>
-      </Card>
-    </div>
+        </td>
+        <td class="px-4 py-3 text-ink-muted">{guest.phone}</td>
+        <td class="px-4 py-3 text-ink-muted">{guest.email ?? "—"}</td>
+        <td class="px-4 py-3 text-ink-muted">{guest.country ?? "—"}</td>
+        <td class="px-4 py-3 text-right">
+          <div class="flex justify-end items-center gap-1.5 whitespace-nowrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openGuestDetails(guest.id)}
+              title="View history"
+            >
+              <Eye class="size-3.5 mr-1" />
+              View
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditGuest(guest)}
+              title="Edit guest profile"
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+          </div>
+        </td>
+      {/snippet}
+    </Table>
   {/if}
+
+  <!-- Guest Details Modal -->
+  <Modal
+    title={openGuest ? fullName(openGuest) : "Guest details"}
+    open={openGuest !== null}
+    onclose={() => (openGuest = null)}
+    width="max-w-3xl"
+  >
+    {#if openGuest}
+      <p class="text-sm text-ink-muted">
+        {openGuest.phone}{openGuest.email ? ` · ${openGuest.email}` : ""}
+      </p>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Country</p>
+          <p class="mt-0.5 text-sm text-ink">{openGuest.country ?? "—"}</p>
+        </div>
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Nationality</p>
+          <p class="mt-0.5 text-sm text-ink">
+            {openGuest.nationality ?? "—"}
+          </p>
+        </div>
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Date of Birth</p>
+          <p class="mt-0.5 text-sm text-ink">
+            {openGuest.dateOfBirth ? formatDate(openGuest.dateOfBirth) : "—"}
+          </p>
+        </div>
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Address</p>
+          <p class="mt-0.5 text-sm text-ink">{openGuest.address ?? "—"}</p>
+        </div>
+      </div>
+
+      <div class="mt-5 border-t border-line pt-4">
+        <p
+          class="mb-2 text-xs font-semibold tracking-wider text-ink-muted uppercase"
+        >
+          Stay History ({openGuest.bookings.length})
+        </p>
+        {#if openGuest.bookings.length === 0}
+          <p class="text-xs text-ink-muted">
+            No reservations recorded for this guest yet.
+          </p>
+        {:else}
+          <ul class="divide-y divide-line">
+            {#each openGuest.bookings as stay (stay.id)}
+              <li class="flex items-center justify-between py-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono font-medium text-ink"
+                    >{stay.reference}</span
+                  >
+                  <span class="text-ink-muted">
+                    {formatDate(stay.checkInDate)} → {formatDate(
+                      stay.checkOutDate,
+                    )}
+                  </span>
+                </div>
+                <Badge tone={bookingTone(stay.status)}>
+                  {bookingLabel(stay.status)}
+                </Badge>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+
+    {#snippet footer()}
+      <div class="flex justify-end">
+        <Button variant="secondary" onclick={() => (openGuest = null)}>
+          Close
+        </Button>
+      </div>
+    {/snippet}
+  </Modal>
 {/if}
 
 <!-- Multi-Step Add Guest Modal -->

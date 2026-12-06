@@ -53,3 +53,7 @@ format = "json"
 [accessLog]
 format = "json"
 filePath = "/var/log/traefik/access.log"
+
+[accessLog.fields.queryParameters]
+# Keep search terms and other query values out of the access log.
+defaultMode = "drop"
