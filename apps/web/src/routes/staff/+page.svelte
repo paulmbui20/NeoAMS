@@ -15,11 +15,11 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { roleLabel } from "$lib/ui/status";
@@ -299,74 +299,66 @@
     />
   </div>
 {:else}
-  <Card padded={false}>
-    <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-sm">
-        <thead class="border-b border-line bg-surface-muted">
-          <tr class="text-left">
-            <th class="px-4 py-2.5 font-medium text-ink-700">Staff Member</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Email</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Assigned Role</th>
-            <th class="px-4 py-2.5 font-medium text-ink-700">Account Status</th>
-            <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-              >Actions</th
-            >
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-line">
-          {#each staff as member (member.id)}
-            <tr class="hover:bg-surface-muted transition-colors">
-              <td class="px-4 py-3 font-medium text-ink">{member.name}</td>
-              <td class="px-4 py-3 text-ink-muted">{member.email}</td>
-              <td class="px-4 py-3">
-                {#if session.isAdmin || workspace.current?.role === "owner"}
-                  <div class="w-36">
-                    <Select
-                      value={member.role}
-                      options={roleOptions}
-                      onchange={(next) => setRole(member, next)}
-                    />
-                  </div>
-                {:else}
-                  <Badge>{roleLabel(member.role)}</Badge>
-                {/if}
-              </td>
-              <td class="px-4 py-3">
-                {#if member.banned}
-                  <Badge tone="error">Banned</Badge>
-                {:else if member.mustChangePassword}
-                  <Badge tone="warning">Must change password</Badge>
-                {:else}
-                  <Badge tone="success">Active</Badge>
-                {/if}
-              </td>
-              <td class="px-4 py-3 text-right">
-                <div class="flex justify-end items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => resetPassword(member)}
-                    title="Generate temporary password"
-                  >
-                    <KeyRound class="size-3.5 mr-1" />
-                    Reset
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onclick={() => remove(member)}
-                    title="Remove from roster"
-                  >
-                    <UserMinus class="size-3.5 text-error" />
-                  </Button>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  </Card>
+  <Table
+    label="Staff roster"
+    minWidth="52rem"
+    columns={[
+      { key: "member", label: "Staff member" },
+      { key: "email", label: "Email" },
+      { key: "role", label: "Assigned role" },
+      { key: "status", label: "Account status" },
+      { key: "actions", label: "Actions", align: "right" },
+    ]}
+    rows={staff}
+  >
+    {#snippet row(member)}
+      <td class="px-4 py-3 font-medium text-ink">{member.name}</td>
+      <td class="px-4 py-3 text-ink-muted">{member.email}</td>
+      <td class="px-4 py-3">
+        {#if session.isAdmin || workspace.current?.role === "owner"}
+          <div class="w-36">
+            <Select
+              value={member.role}
+              options={roleOptions}
+              onchange={(next) => setRole(member, next)}
+            />
+          </div>
+        {:else}
+          <Badge>{roleLabel(member.role)}</Badge>
+        {/if}
+      </td>
+      <td class="px-4 py-3">
+        {#if member.banned}
+          <Badge tone="error">Banned</Badge>
+        {:else if member.mustChangePassword}
+          <Badge tone="warning">Must change password</Badge>
+        {:else}
+          <Badge tone="success">Active</Badge>
+        {/if}
+      </td>
+      <td class="px-4 py-3 text-right">
+        <div class="flex justify-end items-center gap-1.5 whitespace-nowrap">
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => resetPassword(member)}
+            title="Generate temporary password"
+          >
+            <KeyRound class="size-3.5 mr-1" />
+            Reset
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={() => remove(member)}
+            title="Remove from roster"
+          >
+            <UserMinus class="size-3.5 text-error" />
+          </Button>
+        </div>
+      </td>
+    {/snippet}
+  </Table>
 {/if}
 
 <!-- Add Staff Modal -->

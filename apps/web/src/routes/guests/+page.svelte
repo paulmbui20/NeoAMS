@@ -20,6 +20,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { bookingLabel, bookingTone, formatDate } from "$lib/ui/status";
@@ -454,61 +455,53 @@
       />
     </div>
   {:else}
-    <Card padded={false}>
-      <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-sm">
-          <thead class="border-b border-line bg-surface-muted">
-            <tr class="text-left">
-              <th class="px-4 py-2.5 font-medium text-ink-700">Guest Name</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Phone</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Email</th>
-              <th class="px-4 py-2.5 font-medium text-ink-700">Country</th>
-              <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                >Actions</th
-              >
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            {#each guests as guest (guest.id)}
-              <tr class="hover:bg-surface-muted transition-colors">
-                <td class="px-4 py-3">
-                  <span class="font-medium text-ink">{fullName(guest)}</span>
-                  {#if guest.nationality}
-                    <span class="mt-0.5 block text-xs text-ink-muted">
-                      {guest.nationality}
-                    </span>
-                  {/if}
-                </td>
-                <td class="px-4 py-3 text-ink-muted">{guest.phone}</td>
-                <td class="px-4 py-3 text-ink-muted">{guest.email ?? "—"}</td>
-                <td class="px-4 py-3 text-ink-muted">{guest.country ?? "—"}</td>
-                <td class="px-4 py-3 text-right">
-                  <div class="flex justify-end items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openGuestDetails(guest.id)}
-                      title="View history"
-                    >
-                      <Eye class="size-3.5 mr-1" />
-                      View
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditGuest(guest)}
-                      title="Edit guest profile"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <Table
+      label="Guests"
+      minWidth="48rem"
+      columns={[
+        { key: "guest", label: "Guest name" },
+        { key: "phone", label: "Phone" },
+        { key: "email", label: "Email" },
+        { key: "country", label: "Country" },
+        { key: "actions", label: "Actions", align: "right" },
+      ]}
+      rows={guests}
+    >
+      {#snippet row(guest)}
+        <td class="px-4 py-3">
+          <span class="font-medium text-ink">{fullName(guest)}</span>
+          {#if guest.nationality}
+            <span class="mt-0.5 block text-xs text-ink-muted">
+              {guest.nationality}
+            </span>
+          {/if}
+        </td>
+        <td class="px-4 py-3 text-ink-muted">{guest.phone}</td>
+        <td class="px-4 py-3 text-ink-muted">{guest.email ?? "—"}</td>
+        <td class="px-4 py-3 text-ink-muted">{guest.country ?? "—"}</td>
+        <td class="px-4 py-3 text-right">
+          <div class="flex justify-end items-center gap-1.5 whitespace-nowrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openGuestDetails(guest.id)}
+              title="View history"
+            >
+              <Eye class="size-3.5 mr-1" />
+              View
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditGuest(guest)}
+              title="Edit guest profile"
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+          </div>
+        </td>
+      {/snippet}
+    </Table>
   {/if}
 
   <!-- Guest Details Drawer/Modal -->

@@ -16,6 +16,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
     centsToShillings,
@@ -253,50 +254,65 @@
         />
       </Card>
     {:else}
-      <div class="grid gap-3 md:grid-cols-2">
-        {#each services as service (service.id)}
-          <Card>
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <h2 class="truncate font-medium text-ink">{service.name}</h2>
-                  <Badge tone={service.isActive ? "success" : "neutral"}>
-                    {service.isActive ? "Active" : "Archived"}
-                  </Badge>
-                </div>
-                {#if service.description}
-                  <p class="mt-1 text-sm text-ink-muted">
-                    {service.description}
-                  </p>
+      <Table
+        label="Services"
+        minWidth="44rem"
+        columns={[
+          { key: "service", label: "Service" },
+          { key: "price", label: "Price", align: "right" },
+          { key: "status", label: "Status" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={services}
+      >
+        {#snippet row(service)}
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{service.name}</span>
+            {#if service.description}
+              <span
+                class="mt-0.5 block max-w-lg truncate text-xs text-ink-muted"
+              >
+                {service.description}
+              </span>
+            {/if}
+          </td>
+          <td
+            class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+            data-numeric
+          >
+            {formatMoney(service.priceCents)}
+          </td>
+          <td class="px-4 py-3">
+            <Badge tone={service.isActive ? "success" : "neutral"}>
+              {service.isActive ? "Active" : "Archived"}
+            </Badge>
+          </td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex justify-end gap-1.5 whitespace-nowrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={`Edit ${service.name}`}
+                onclick={() => openService(service)}
+              >
+                <Pencil class="size-3.5" />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`${service.isActive ? "Archive" : "Restore"} ${service.name}`}
+                onclick={() => archiveService(service)}
+              >
+                {#if service.isActive}
+                  <Trash2 class="size-3.5 text-error" />
+                {:else}
+                  <RotateCcw class="size-3.5" />
                 {/if}
-                <p class="mt-3 text-sm font-semibold text-ink">
-                  {formatMoney(service.priceCents)}
-                </p>
-              </div>
-              <div class="flex shrink-0 gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Edit ${service.name}`}
-                  onclick={() => openService(service)}
-                >
-                  <Pencil class="size-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`${service.isActive ? "Archive" : "Restore"} ${service.name}`}
-                  onclick={() => archiveService(service)}
-                >
-                  {#if service.isActive}<Trash2
-                      class="size-3.5 text-error"
-                    />{:else}<RotateCcw class="size-3.5" />{/if}
-                </Button>
-              </div>
+              </Button>
             </div>
-          </Card>
-        {/each}
-      </div>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

@@ -18,6 +18,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { roomLabel, roomTone } from "$lib/ui/status";
@@ -419,55 +420,38 @@
       />
     </div>
   {:else}
-    <!-- Rooms Grid -->
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-      {#each rooms as room (room.id)}
-        <div class="panel p-4 flex flex-col justify-between">
-          <div>
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <p class="text-base font-semibold text-ink">
-                    Room {room.roomNumber}
-                  </p>
-                  <button
-                    type="button"
-                    class="p-1 rounded text-ink-muted hover:text-ink hover:bg-surface-muted cursor-pointer"
-                    onclick={() => openEditRoom(room)}
-                    title="Edit room"
-                  >
-                    <Pencil class="size-3" />
-                  </button>
-                  <button
-                    type="button"
-                    class="p-1 rounded text-ink-muted hover:text-error hover:bg-surface-muted cursor-pointer"
-                    onclick={() => deleteRoom(room)}
-                    title="Delete room"
-                    aria-label={`Delete room ${room.roomNumber}`}
-                  >
-                    <Trash2 class="size-3" />
-                  </button>
-                </div>
-                <p class="mt-0.5 truncate text-xs text-ink-muted">
-                  {typeName(room.roomTypeId)}
-                  {#if room.floor}
-                    · {room.floor}
-                  {/if}
-                </p>
-              </div>
-              <Badge tone={roomTone(room.status)}>
-                {roomLabel(room.status)}
-              </Badge>
-            </div>
-            {#if room.description}
-              <p class="mt-2 text-xs text-ink-muted line-clamp-2">
-                {room.description}
-              </p>
-            {/if}
-          </div>
-
+    <Table
+      label="Rooms"
+      minWidth="64rem"
+      columns={[
+        { key: "room", label: "Room" },
+        { key: "category", label: "Category" },
+        { key: "floor", label: "Floor" },
+        { key: "status", label: "Status" },
+        { key: "update", label: "Update status" },
+        { key: "actions", label: "Actions", align: "right" },
+      ]}
+      rows={rooms}
+    >
+      {#snippet row(room)}
+        <td class="px-4 py-3">
+          <span class="font-medium text-ink">Room {room.roomNumber}</span>
+          {#if room.description}
+            <span class="mt-0.5 block max-w-xs truncate text-xs text-ink-muted">
+              {room.description}
+            </span>
+          {/if}
+        </td>
+        <td class="px-4 py-3 text-ink-muted">{typeName(room.roomTypeId)}</td>
+        <td class="px-4 py-3 text-ink-muted">{room.floor ?? "—"}</td>
+        <td class="px-4 py-3">
+          <Badge tone={roomTone(room.status)}>
+            {roomLabel(room.status)}
+          </Badge>
+        </td>
+        <td class="px-4 py-3">
           {#if nextStates[room.status]?.length}
-            <div class="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
+            <div class="flex flex-wrap gap-1.5">
               {#each nextStates[room.status] as next (next.value)}
                 <Button
                   size="sm"
@@ -478,10 +462,34 @@
                 </Button>
               {/each}
             </div>
+          {:else}
+            <span class="text-xs text-ink-muted">No change available</span>
           {/if}
-        </div>
-      {/each}
-    </div>
+        </td>
+        <td class="px-4 py-3 text-right">
+          <div class="flex justify-end gap-1.5 whitespace-nowrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditRoom(room)}
+              title="Edit room"
+              aria-label={`Edit room ${room.roomNumber}`}
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onclick={() => deleteRoom(room)}
+              title="Delete room"
+              aria-label={`Delete room ${room.roomNumber}`}
+            >
+              <Trash2 class="size-3.5 text-error" />
+            </Button>
+          </div>
+        </td>
+      {/snippet}
+    </Table>
   {/if}
 {/if}
 

@@ -15,6 +15,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
     centsToShillings,
@@ -381,91 +382,71 @@
         />
       </div>
     {:else}
-      <Card padded={false}>
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-sm">
-            <thead class="border-b border-line bg-surface-muted">
-              <tr class="text-left">
-                <th class="px-4 py-2.5 font-medium text-ink-700"
-                  >Category Name</th
-                >
-                <th class="px-4 py-2.5 font-medium text-ink-700">Bed Setup</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Sleeps</th>
-                <th
-                  class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  data-numeric
-                >
-                  Per Night
-                </th>
-                <th
-                  class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  data-numeric
-                >
-                  Per Hour
-                </th>
-                <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  >Actions</th
-                >
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-line">
-              {#each roomTypes as type (type.id)}
-                <tr class="hover:bg-surface-muted transition-colors">
-                  <td class="px-4 py-3">
-                    <span class="font-medium text-ink">{type.name}</span>
-                    {#if type.description}
-                      <span
-                        class="mt-0.5 block text-xs text-ink-muted truncate max-w-xs"
-                      >
-                        {type.description}
-                      </span>
-                    {/if}
-                  </td>
-                  <td class="px-4 py-3 text-ink-muted"
-                    >{type.bedConfiguration ?? "—"}</td
-                  >
-                  <td class="px-4 py-3 text-ink-muted tabular-nums"
-                    >{type.maxOccupancy}</td
-                  >
-                  <td
-                    class="px-4 py-3 text-right font-medium text-ink tabular-nums"
-                    data-numeric
-                  >
-                    {formatMoney(type.pricePerNightCents)}
-                  </td>
-                  <td
-                    class="px-4 py-3 text-right text-ink-muted tabular-nums"
-                    data-numeric
-                  >
-                    {type.pricePerHourCents
-                      ? formatMoney(type.pricePerHourCents)
-                      : "—"}
-                  </td>
-                  <td class="px-4 py-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditRoomType(type)}
-                      title="Edit room category"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onclick={() => deleteRoomType(type)}
-                      title="Delete room type"
-                      aria-label={`Delete room type ${type.name}`}
-                    >
-                      <Trash2 class="size-3.5 text-error" />
-                    </Button>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Table
+        label="Room types"
+        minWidth="56rem"
+        columns={[
+          { key: "name", label: "Category name" },
+          { key: "beds", label: "Bed setup" },
+          { key: "sleeps", label: "Sleeps" },
+          { key: "nightly", label: "Per night", align: "right" },
+          { key: "hourly", label: "Per hour", align: "right" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={roomTypes}
+      >
+        {#snippet row(type)}
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{type.name}</span>
+            {#if type.description}
+              <span
+                class="mt-0.5 block max-w-xs truncate text-xs text-ink-muted"
+              >
+                {type.description}
+              </span>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            {type.bedConfiguration ?? "—"}
+          </td>
+          <td class="px-4 py-3 text-ink-muted tabular-nums">
+            {type.maxOccupancy}
+          </td>
+          <td
+            class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+            data-numeric
+          >
+            {formatMoney(type.pricePerNightCents)}
+          </td>
+          <td
+            class="px-4 py-3 text-right text-ink-muted tabular-nums"
+            data-numeric
+          >
+            {type.pricePerHourCents ? formatMoney(type.pricePerHourCents) : "—"}
+          </td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex justify-end gap-1.5 whitespace-nowrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openEditRoomType(type)}
+                title="Edit room category"
+              >
+                <Pencil class="size-3.5" />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onclick={() => deleteRoomType(type)}
+                title="Delete room type"
+                aria-label={`Delete room type ${type.name}`}
+              >
+                <Trash2 class="size-3.5 text-error" />
+              </Button>
+            </div>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

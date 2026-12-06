@@ -15,6 +15,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { formatDate, roleLabel } from "$lib/ui/status";
   import { Plus, KeyRound, Ban, CheckCircle2 } from "lucide-svelte";
@@ -272,102 +273,92 @@
         <Empty title="No accounts" description="Nobody has an account yet." />
       </div>
     {:else}
-      <Card padded={false}>
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-sm">
-            <thead class="border-b border-line bg-surface-muted">
-              <tr class="text-left">
-                <th class="px-4 py-2.5 font-medium text-ink-700">Name</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Email</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Role</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Status</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Created</th>
-                <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  >Actions</th
+      <Table
+        label="User accounts"
+        minWidth="60rem"
+        columns={[
+          { key: "name", label: "Name" },
+          { key: "email", label: "Email" },
+          { key: "role", label: "Role" },
+          { key: "status", label: "Status" },
+          { key: "created", label: "Created" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={accounts}
+      >
+        {#snippet row(account)}
+          <td class="px-4 py-3 font-medium text-ink">{account.name}</td>
+          <td class="px-4 py-3 text-ink-muted">{account.email}</td>
+          <td class="px-4 py-3">
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Badge tone={account.role === "admin" ? "info" : "neutral"}>
+                {roleLabel(account.role)}
+              </Badge>
+              {#if account.id !== session.user?.id}
+                <button
+                  type="button"
+                  class="text-xs text-ink-muted hover:text-ink underline cursor-pointer"
+                  onclick={() =>
+                    setRole(
+                      account,
+                      account.role === "admin" ? "user" : "admin",
+                    )}
                 >
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-line">
-              {#each accounts as account (account.id)}
-                <tr class="hover:bg-surface-muted">
-                  <td class="px-4 py-3 font-medium text-ink">{account.name}</td>
-                  <td class="px-4 py-3 text-ink-muted">{account.email}</td>
-                  <td class="px-4 py-3">
-                    <span class="inline-flex items-center gap-1.5">
-                      <Badge
-                        tone={account.role === "admin" ? "info" : "neutral"}
-                      >
-                        {roleLabel(account.role)}
-                      </Badge>
-                      {#if account.id !== session.user?.id}
-                        <button
-                          type="button"
-                          class="text-xs text-ink-muted hover:text-ink underline cursor-pointer"
-                          onclick={() =>
-                            setRole(
-                              account,
-                              account.role === "admin" ? "user" : "admin",
-                            )}
-                        >
-                          Change
-                        </button>
-                      {/if}
-                    </span>
-                  </td>
-                  <td class="px-4 py-3">
-                    {#if account.banned}
-                      <Badge tone="error">Banned</Badge>
-                    {:else if account.mustChangePassword}
-                      <Badge tone="warning">Must change password</Badge>
-                    {:else}
-                      <Badge tone="success">Active</Badge>
-                    {/if}
-                  </td>
-                  <td class="px-4 py-3 text-xs text-ink-muted">
-                    {formatDate(account.createdAt)}
-                  </td>
-                  <td class="px-4 py-3 text-right">
-                    {#if account.id !== session.user?.id}
-                      <div class="flex justify-end gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onclick={() => resetPassword(account)}
-                          title="Generate temporary password"
-                        >
-                          <KeyRound class="size-3.5 mr-1" />
-                          Reset
-                        </Button>
-                        {#if account.banned}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onclick={() => unban(account)}
-                            title="Unban user"
-                          >
-                            <CheckCircle2 class="size-3.5 mr-1 text-success" />
-                            Unban
-                          </Button>
-                        {:else}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onclick={() => ban(account)}
-                            title="Ban user"
-                          >
-                            <Ban class="size-3.5 mr-1 text-error" />
-                            Ban
-                          </Button>
-                        {/if}
-                      </div>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                  Change
+                </button>
+              {/if}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            {#if account.banned}
+              <Badge tone="error">Banned</Badge>
+            {:else if account.mustChangePassword}
+              <Badge tone="warning">Must change password</Badge>
+            {:else}
+              <Badge tone="success">Active</Badge>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-xs text-ink-muted">
+            {formatDate(account.createdAt)}
+          </td>
+          <td class="px-4 py-3 text-right">
+            {#if account.id !== session.user?.id}
+              <div class="flex justify-end gap-1.5 whitespace-nowrap">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => resetPassword(account)}
+                  title="Generate temporary password"
+                >
+                  <KeyRound class="size-3.5 mr-1" />
+                  Reset
+                </Button>
+                {#if account.banned}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => unban(account)}
+                    title="Unban user"
+                  >
+                    <CheckCircle2 class="size-3.5 mr-1 text-success" />
+                    Unban
+                  </Button>
+                {:else}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => ban(account)}
+                    title="Ban user"
+                  >
+                    <Ban class="size-3.5 mr-1 text-error" />
+                    Ban
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

@@ -16,6 +16,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { Pencil, Plus, Trash2 } from "lucide-svelte";
 
@@ -329,53 +330,71 @@
         />
       </Card>
     {:else}
-      <Card padded={false}>
-        <div class="divide-y divide-line">
-          {#each paymentOptions as option (option.id)}
-            <div
-              class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-muted transition-colors"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <p class="truncate text-sm font-medium text-ink">
-                    {option.label}
-                  </p>
-                  <Badge tone={option.isActive ? "success" : "neutral"}>
-                    {option.isActive ? "Active" : "Archived"}
-                  </Badge>
-                </div>
-                <p class="truncate text-xs text-ink-muted">
-                  {option.kind.replace(/_/g, " ")}
-                  {#if option.accountNumber}
-                    · {option.accountNumber}{/if}
-                  {#if option.accountName}
-                    · {option.accountName}{/if}
-                </p>
-              </div>
-              <div class="flex shrink-0 gap-1">
+      <Table
+        label="Payment methods"
+        minWidth="54rem"
+        columns={[
+          { key: "method", label: "Method" },
+          { key: "account", label: "Account" },
+          { key: "instructions", label: "Instructions" },
+          { key: "status", label: "Availability" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={paymentOptions}
+      >
+        {#snippet row(option)}
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{option.label}</span>
+            <span class="mt-0.5 block text-xs capitalize text-ink-muted">
+              {option.kind.replace(/_/g, " ")}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            {#if option.accountNumber || option.accountName}
+              {option.accountNumber ?? "—"}
+              {#if option.accountName}
+                <span class="mt-0.5 block text-xs text-ink-faint">
+                  {option.accountName}
+                </span>
+              {/if}
+            {:else}
+              —
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            <span class="block max-w-sm truncate">
+              {option.instructions ?? "—"}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            <Badge tone={option.isActive ? "success" : "neutral"}>
+              {option.isActive ? "Active" : "Archived"}
+            </Badge>
+          </td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex justify-end gap-1.5 whitespace-nowrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openPaymentOption(option)}
+                aria-label={`Edit ${option.label}`}
+              >
+                <Pencil class="size-3.5" />
+              </Button>
+              {#if option.isActive}
                 <Button
                   size="sm"
-                  variant="secondary"
-                  onclick={() => openPaymentOption(option)}
+                  variant="ghost"
+                  aria-label={`Archive ${option.label}`}
+                  onclick={() => archivePaymentOption(option)}
                 >
-                  <Pencil class="size-3.5" />
-                  <span class="sr-only">Edit {option.label}</span>
+                  <Trash2 class="size-3.5 text-error" />
                 </Button>
-                {#if option.isActive}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Archive ${option.label}`}
-                    onclick={() => archivePaymentOption(option)}
-                  >
-                    <Trash2 class="size-3.5 text-error" />
-                  </Button>
-                {/if}
-              </div>
+              {/if}
             </div>
-          {/each}
-        </div>
-      </Card>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

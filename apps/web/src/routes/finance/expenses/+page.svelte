@@ -17,6 +17,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
     centsToShillings,
@@ -660,75 +661,55 @@
         />
       </div>
     {:else}
-      <Card padded={false}>
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse text-sm">
-            <thead class="border-b border-line bg-surface-muted">
-              <tr class="text-left">
-                <th class="px-4 py-2.5 font-medium text-ink-700">Date</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Description</th
-                >
-                <th class="px-4 py-2.5 font-medium text-ink-700">Category</th>
-                <th class="px-4 py-2.5 font-medium text-ink-700">Method</th>
-                <th
-                  class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  data-numeric
-                >
-                  Amount
-                </th>
-                <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                  >Actions</th
-                >
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-line">
-              {#each expenses as expense (expense.id)}
-                <tr class="hover:bg-surface-muted transition-colors">
-                  <td
-                    class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap"
-                  >
-                    {formatDate(expense.expenseDate)}
-                  </td>
-                  <td class="px-4 py-3">
-                    <span class="font-medium text-ink"
-                      >{expense.description}</span
-                    >
-                    {#if expense.reference}
-                      <span
-                        class="mt-0.5 block font-mono text-xs text-ink-faint"
-                      >
-                        Ref: {expense.reference}
-                      </span>
-                    {/if}
-                  </td>
-                  <td class="px-4 py-3 text-ink-muted">
-                    <Badge tone="neutral">{expense.categoryName}</Badge>
-                  </td>
-                  <td class="px-4 py-3 text-xs text-ink-muted capitalize">
-                    {expense.paymentMethod?.replace(/_/g, " ") ?? "—"}
-                  </td>
-                  <td
-                    class="px-4 py-3 text-right font-medium text-ink tabular-nums"
-                    data-numeric
-                  >
-                    {formatMoney(expense.amountCents)}
-                  </td>
-                  <td class="px-4 py-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onclick={() => openEditExpense(expense)}
-                      title="Edit expense"
-                    >
-                      <Pencil class="size-3.5" />
-                    </Button>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Table
+        label="Expenses"
+        minWidth="58rem"
+        columns={[
+          { key: "date", label: "Date" },
+          { key: "description", label: "Description" },
+          { key: "category", label: "Category" },
+          { key: "method", label: "Method" },
+          { key: "amount", label: "Amount", align: "right" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={expenses}
+      >
+        {#snippet row(expense)}
+          <td class="px-4 py-3 text-xs text-ink-muted whitespace-nowrap">
+            {formatDate(expense.expenseDate)}
+          </td>
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{expense.description}</span>
+            {#if expense.reference}
+              <span class="mt-0.5 block font-mono text-xs text-ink-faint">
+                Ref: {expense.reference}
+              </span>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            <Badge tone="neutral">{expense.categoryName}</Badge>
+          </td>
+          <td class="px-4 py-3 text-xs text-ink-muted capitalize">
+            {expense.paymentMethod?.replace(/_/g, " ") ?? "—"}
+          </td>
+          <td
+            class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+            data-numeric
+          >
+            {formatMoney(expense.amountCents)}
+          </td>
+          <td class="px-4 py-3 text-right">
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openEditExpense(expense)}
+              title="Edit expense"
+            >
+              <Pencil class="size-3.5" />
+            </Button>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

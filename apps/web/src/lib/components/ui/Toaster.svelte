@@ -1,78 +1,83 @@
 <!--
   src/lib/components/ui/Toaster.svelte
   Where the notices appear.
+
+  The notices sit above every other layer, wrap their text instead of
+  clipping it, and keep a solid surface behind them so they stay legible
+  over the content underneath.
 -->
 <script lang="ts">
+  import {
+    AlertCircle,
+    AlertTriangle,
+    CheckCircle2,
+    Info,
+    X,
+  } from "lucide-svelte";
   import { toast, type ToastTone } from "./toast.svelte";
 
-  const toneText: Record<ToastTone, string> = {
-    success: "text-success",
-    error: "text-error",
-    warning: "text-warning",
-    info: "text-info",
-  };
-
-  const icons: Record<ToastTone, string> = {
-    success: "M5 8.5l2.5 2.5L11 6",
-    error: "M8 4.5v4.5M8 11.5v.5",
-    warning: "M8 4.5v4.5M8 11.5v.5",
-    info: "M8 7.5v4M8 4.5v.5",
+  const tones: Record<
+    ToastTone,
+    { icon: typeof CheckCircle2; iconClass: string; barClass: string }
+  > = {
+    success: {
+      icon: CheckCircle2,
+      iconClass: "bg-success-soft text-success",
+      barClass: "border-l-success",
+    },
+    error: {
+      icon: AlertCircle,
+      iconClass: "bg-error-soft text-error",
+      barClass: "border-l-error",
+    },
+    warning: {
+      icon: AlertTriangle,
+      iconClass: "bg-warning-soft text-warning",
+      barClass: "border-l-warning",
+    },
+    info: {
+      icon: Info,
+      iconClass: "bg-info-soft text-info",
+      barClass: "border-l-info",
+    },
   };
 </script>
 
 <div
-  class="pointer-events-none fixed top-16 right-0 z-50 flex flex-col items-end gap-2 px-4 sm:px-6"
+  class="pointer-events-none fixed inset-x-0 top-[4.5rem] z-[100] flex max-h-[calc(100dvh-5.5rem)] flex-col items-center gap-2 overflow-y-auto px-3 py-1 sm:inset-x-auto sm:right-4 sm:top-20 sm:items-end sm:px-0"
   role="region"
   aria-label="Notifications"
 >
   {#each toast.items as item (item.id)}
+    {@const tone = tones[item.tone]}
+    {@const Icon = tone.icon}
     <div
       role={item.tone === "error" ? "alert" : "status"}
-      class="pointer-events-auto flex max-w-sm items-start gap-2 text-sm drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)] animate-slide-up {toneText[
-        item.tone
-      ]}"
+      class="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-lg border border-line border-l-[3px] bg-surface p-3.5 shadow-lg animate-slide-up {tone.barClass}"
     >
-      <svg
-        class="mt-0.5 size-4 shrink-0"
-        viewBox="0 0 16 16"
-        fill="none"
+      <span
+        class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full {tone.iconClass}"
         aria-hidden="true"
       >
-        <circle
-          cx="8"
-          cy="8"
-          r="6.25"
-          stroke="currentColor"
-          stroke-width="1.5"
-        />
-        <path
-          d={icons[item.tone]}
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-      <div class="min-w-0">
-        <p class="font-medium leading-snug">{item.title}</p>
+        <Icon class="size-4" strokeWidth={2} />
+      </span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-semibold leading-5 text-ink break-words">
+          {item.title}
+        </p>
         {#if item.description}
-          <p class="mt-0.5 text-xs opacity-90">{item.description}</p>
+          <p class="mt-1 text-xs leading-5 text-ink-muted break-words">
+            {item.description}
+          </p>
         {/if}
       </div>
       <button
         type="button"
-        class="-mt-0.5 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100 cursor-pointer"
+        class="-mr-1 -mt-1 shrink-0 rounded-md p-1 text-ink-faint transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
         onclick={() => toast.dismiss(item.id)}
-        aria-label="Dismiss"
+        aria-label="Dismiss notification"
       >
-        <svg class="size-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path
-            d="M4 4l8 8M12 4l-8 8"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          />
-        </svg>
+        <X class="size-4" />
       </button>
     </div>
   {/each}

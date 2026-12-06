@@ -10,11 +10,14 @@
   import { workspace } from "$lib/api/workspace.svelte";
   import PageHeader from "$lib/components/shell/PageHeader.svelte";
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
+  import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import AmenityIcon from "$lib/components/catalog/AmenityIcon.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
@@ -45,6 +48,7 @@
   let formOpen = $state(false);
   let editingAmenityId = $state<number | null>(null);
   let amenityForm = $state({ name: "", icon: "" });
+  let assigningRoomType = $state<RoomType | null>(null);
   let normalizedAmenityIcon = $derived(
     normalizeLucideIconName(amenityForm.icon),
   );
@@ -190,9 +194,34 @@
     }
   }
 
-  async function saveRoomTypeAmenities(type: RoomType) {
+  function openRoomTypeAmenities(type: RoomType) {
+    assigningRoomType = { ...type, amenityIds: [...type.amenityIds] };
+  }
+
+  function closeRoomTypeAmenities() {
+    assigningRoomType = null;
+  }
+
+  function toggleAssigningAmenity(amenityId: number, checked: boolean) {
+    if (!assigningRoomType) return;
+    assigningRoomType = {
+      ...assigningRoomType,
+      amenityIds: toggleAmenity(
+        assigningRoomType.amenityIds,
+        amenityId,
+        checked,
+      ),
+    };
+  }
+
+  function amenityNames(ids: number[]): Amenity[] {
+    return amenities.filter((amenity) => ids.includes(amenity.id));
+  }
+
+  async function saveRoomTypeAmenities() {
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
+    const type = assigningRoomType;
+    if (propertyId === null || type === null) return;
     saving = true;
     try {
       await api.put(
@@ -201,6 +230,7 @@
       );
       toast.success(`${type.name} amenities updated`);
       await load();
+      closeRoomTypeAmenities();
     } catch (err) {
       toast.error(
         "Could not update room type amenities",
@@ -209,21 +239,6 @@
     } finally {
       saving = false;
     }
-  }
-
-  function updateRoomTypeAmenities(
-    typeId: number,
-    amenityId: number,
-    checked: boolean,
-  ) {
-    roomTypes = roomTypes.map((type) =>
-      type.id === typeId
-        ? {
-            ...type,
-            amenityIds: toggleAmenity(type.amenityIds, amenityId, checked),
-          }
-        : type,
-    );
   }
 </script>
 
@@ -317,112 +332,202 @@
       </Card>
     {/if}
 
-    <Card
-      title="Property amenities"
-      description="Choose the amenities available throughout this property."
-    >
+    <div>
+      <div
+        class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"
+      >
+        <div>
+          <h2 class="text-base font-semibold text-ink">Property amenities</h2>
+          <p class="mt-0.5 text-sm text-ink-muted">
+            Choose the amenities available throughout this property.
+          </p>
+        </div>
+        {#if amenities.length > 0}
+          <Button
+            size="sm"
+            loading={saving}
+            disabled={saving}
+            onclick={savePropertyAmenities}
+          >
+            Save property amenities
+          </Button>
+        {/if}
+      </div>
+
       {#if amenities.length === 0}
-        <p class="text-sm text-ink-muted">
-          Create amenities to configure this property.
-        </p>
+        <div class="panel">
+          <Empty
+            title="No amenities yet"
+            description="Create amenities to configure this property."
+          />
+        </div>
       {:else}
-        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {#each amenities as amenity (amenity.id)}
-            <div
-              class="flex items-center gap-2 rounded-md border border-line p-2 text-sm text-ink"
-            >
-              <label class="flex min-w-0 flex-1 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={selectedPropertyAmenities.includes(amenity.id)}
-                  onchange={(event) => {
-                    selectedPropertyAmenities = toggleAmenity(
-                      selectedPropertyAmenities,
-                      amenity.id,
-                      event.currentTarget.checked,
-                    );
-                  }}
-                />
-                <AmenityIcon
-                  name={amenity.icon}
-                  class="size-4 shrink-0 text-ink-muted"
-                />
-                <span class="min-w-0 truncate">{amenity.name}</span>
-              </label>
-              <div class="flex shrink-0 gap-1">
+        <Table
+          label="Property amenities"
+          minWidth="38rem"
+          columns={[
+            { key: "amenity", label: "Amenity" },
+            { key: "icon", label: "Icon" },
+            { key: "included", label: "Included", align: "center" },
+            { key: "actions", label: "Actions", align: "right" },
+          ]}
+          rows={amenities}
+        >
+          {#snippet row(amenity)}
+            <td class="px-4 py-3 font-medium text-ink">{amenity.name}</td>
+            <td class="px-4 py-3 text-ink-muted">
+              {amenity.icon ?? "—"}
+            </td>
+            <td class="px-4 py-3 text-center">
+              <input
+                type="checkbox"
+                class="size-4 rounded border-line text-ink focus:ring-ink"
+                checked={selectedPropertyAmenities.includes(amenity.id)}
+                aria-label={`Include ${amenity.name} at this property`}
+                onchange={(event) => {
+                  selectedPropertyAmenities = toggleAmenity(
+                    selectedPropertyAmenities,
+                    amenity.id,
+                    event.currentTarget.checked,
+                  );
+                }}
+              />
+            </td>
+            <td class="px-4 py-3 text-right">
+              <div class="flex justify-end gap-1 whitespace-nowrap">
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   aria-label={`Edit ${amenity.name}`}
                   onclick={() => openAmenity(amenity)}
-                  ><Pencil class="size-3" /></Button
                 >
+                  <Pencil class="size-3.5" />
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   aria-label={`Delete ${amenity.name}`}
                   onclick={() => void deleteAmenity(amenity)}
-                  ><Trash2 class="size-3 text-error" /></Button
                 >
+                  <Trash2 class="size-3.5 text-error" />
+                </Button>
               </div>
-            </div>
-          {/each}
-        </div>
-        <div class="mt-4 flex justify-end">
-          <Button
-            loading={saving}
-            disabled={saving}
-            onclick={savePropertyAmenities}>Save property amenities</Button
-          >
-        </div>
+            </td>
+          {/snippet}
+        </Table>
       {/if}
-    </Card>
+    </div>
 
-    <div class="space-y-3">
-      {#each roomTypes as type (type.id)}
-        <Card title={`${type.name} amenities`}>
-          {#if amenities.length === 0}
-            <p class="text-sm text-ink-muted">Create amenities first.</p>
-          {:else}
-            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {#each amenities as amenity (amenity.id)}
-                <label class="flex items-center gap-2 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={type.amenityIds.includes(amenity.id)}
-                    onchange={(event) =>
-                      updateRoomTypeAmenities(
-                        type.id,
-                        amenity.id,
-                        event.currentTarget.checked,
-                      )}
-                  />
-                  <AmenityIcon
-                    name={amenity.icon}
-                    class="size-4 shrink-0 text-ink-muted"
-                  />
-                  {amenity.name}
-                </label>
-              {/each}
-            </div>
-            <div class="mt-4 flex justify-end">
-              <Button
-                loading={saving}
-                disabled={saving}
-                onclick={() => saveRoomTypeAmenities(type)}
-                >Save amenities</Button
-              >
-            </div>
-          {/if}
-        </Card>
-      {:else}
-        <Card>
+    <div>
+      <div class="mb-3">
+        <h2 class="text-base font-semibold text-ink">Room type amenities</h2>
+        <p class="mt-0.5 text-sm text-ink-muted">
+          Configure which amenities are available in each room category.
+        </p>
+      </div>
+
+      {#if roomTypes.length === 0}
+        <div class="panel">
           <Empty
             title="No room types"
             description="Add room types from the Room Types page to configure their amenities."
           />
-        </Card>
-      {/each}
+        </div>
+      {:else}
+        <Table
+          label="Room type amenities"
+          minWidth="42rem"
+          columns={[
+            { key: "roomtype", label: "Room type" },
+            { key: "amenities", label: "Assigned amenities" },
+            { key: "actions", label: "Actions", align: "right" },
+          ]}
+          rows={roomTypes}
+        >
+          {#snippet row(type)}
+            <td class="px-4 py-3">
+              <span class="font-medium text-ink">{type.name}</span>
+            </td>
+            <td class="px-4 py-3">
+              {#if type.amenityIds.length > 0}
+                <div class="flex max-w-xl flex-wrap gap-1">
+                  {#each amenityNames(type.amenityIds) as amenity (amenity.id)}
+                    <Badge tone="neutral">{amenity.name}</Badge>
+                  {/each}
+                </div>
+              {:else}
+                <span class="text-xs text-ink-muted">None assigned</span>
+              {/if}
+            </td>
+            <td class="px-4 py-3 text-right">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openRoomTypeAmenities(type)}
+                disabled={amenities.length === 0}
+              >
+                Configure
+              </Button>
+            </td>
+          {/snippet}
+        </Table>
+      {/if}
     </div>
   </div>
 {/if}
+
+<Modal
+  title={assigningRoomType
+    ? `Amenities — ${assigningRoomType.name}`
+    : "Room type amenities"}
+  open={assigningRoomType !== null}
+  onclose={closeRoomTypeAmenities}
+  width="max-w-lg"
+>
+  {#if assigningRoomType}
+    <div class="space-y-4">
+      <p class="text-sm text-ink-muted">
+        Choose the amenities guests can expect in this room type.
+      </p>
+      <div class="divide-y divide-line rounded-lg border border-line">
+        {#each amenities as amenity (amenity.id)}
+          <label
+            class="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm text-ink transition-colors hover:bg-surface-muted"
+          >
+            <input
+              type="checkbox"
+              class="size-4 rounded border-line text-ink focus:ring-ink"
+              checked={assigningRoomType.amenityIds.includes(amenity.id)}
+              onchange={(event) =>
+                toggleAssigningAmenity(amenity.id, event.currentTarget.checked)}
+            />
+            <AmenityIcon
+              name={amenity.icon}
+              class="size-4 shrink-0 text-ink-muted"
+            />
+            <span>{amenity.name}</span>
+          </label>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button
+        variant="secondary"
+        onclick={closeRoomTypeAmenities}
+        disabled={saving}
+      >
+        Cancel
+      </Button>
+      <Button
+        onclick={saveRoomTypeAmenities}
+        loading={saving}
+        disabled={saving || !assigningRoomType}
+      >
+        Save amenities
+      </Button>
+    </div>
+  {/snippet}
+</Modal>

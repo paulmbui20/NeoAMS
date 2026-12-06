@@ -18,6 +18,7 @@
   import Input from "$lib/components/ui/Input.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { LineChart } from "layerchart";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
@@ -467,120 +468,101 @@
           />
         </div>
       {:else}
-        <Card padded={false}>
-          <div class="overflow-x-auto">
-            <table class="w-full border-collapse text-sm">
-              <thead class="border-b border-line bg-surface-muted">
-                <tr class="text-left">
-                  <th class="px-4 py-2.5 font-medium text-ink-700"
-                    >Booking Ref</th
+        <Table
+          label="Payments"
+          minWidth="64rem"
+          columns={[
+            { key: "reference", label: "Booking ref" },
+            { key: "guest", label: "Guest" },
+            { key: "type", label: "Type" },
+            { key: "method", label: "Method" },
+            { key: "amount", label: "Amount", align: "right" },
+            { key: "status", label: "Status" },
+            { key: "actions", label: "Actions", align: "right" },
+          ]}
+          rows={payments}
+        >
+          {#snippet row(payment)}
+            <td class="px-4 py-3">
+              <span class="font-medium text-ink font-mono">
+                {payment.bookingReference}
+              </span>
+              <span class="mt-0.5 block text-xs text-ink-muted">
+                {formatDate(payment.paymentDate)}
+              </span>
+            </td>
+            <td class="px-4 py-3">
+              <span class="text-ink">{payment.guestName}</span>
+              {#if payment.submittedByGuest}
+                <span class="mt-0.5 block text-xs text-ink-muted">
+                  Submitted via guest portal
+                </span>
+              {/if}
+            </td>
+            <td class="px-4 py-3 capitalize text-ink-muted">
+              {payment.type}
+            </td>
+            <td class="px-4 py-3 text-ink-muted">
+              <span class="capitalize">
+                {payment.paymentMethod?.replace(/_/g, " ") ?? "—"}
+              </span>
+              {#if payment.transactionReferenceCode}
+                <span class="mt-0.5 block font-mono text-xs text-ink-faint">
+                  {payment.transactionReferenceCode}
+                </span>
+              {/if}
+            </td>
+            <td
+              class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+              data-numeric
+            >
+              {#if payment.type === "refund"}−{/if}{formatMoney(
+                payment.amountCents,
+              )}
+              {#if payment.refundedCents > 0}
+                <span class="mt-0.5 block text-xs text-error">
+                  Refunded {formatMoney(payment.refundedCents)}
+                </span>
+              {/if}
+            </td>
+            <td class="px-4 py-3">
+              <Badge tone={paymentTone(payment.status)}>
+                {paymentLabel(payment.status)}
+              </Badge>
+            </td>
+            <td class="px-4 py-3 text-right">
+              <div
+                class="flex justify-end items-center gap-1.5 whitespace-nowrap"
+              >
+                {#if payment.status === "pending"}
+                  <Button size="sm" onclick={() => review(payment, true)}>
+                    <Check class="size-3.5 mr-1" />
+                    Accept
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => review(payment, false)}
                   >
-                  <th class="px-4 py-2.5 font-medium text-ink-700">Guest</th>
-                  <th class="px-4 py-2.5 font-medium text-ink-700">Type</th>
-                  <th class="px-4 py-2.5 font-medium text-ink-700">Method</th>
-                  <th
-                    class="px-4 py-2.5 text-right font-medium text-ink-700"
-                    data-numeric
+                    <X class="size-3.5 mr-1" />
+                    Reject
+                  </Button>
+                {/if}
+                {#if payment.status === "succeeded" && payment.type !== "refund" && payment.amountCents > payment.refundedCents}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => openRefund(payment)}
+                    title="Process refund"
                   >
-                    Amount
-                  </th>
-                  <th class="px-4 py-2.5 font-medium text-ink-700">Status</th>
-                  <th class="px-4 py-2.5 text-right font-medium text-ink-700"
-                    >Actions</th
-                  >
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-line">
-                {#each payments as payment (payment.id)}
-                  <tr class="hover:bg-surface-muted transition-colors">
-                    <td class="px-4 py-3">
-                      <span class="font-medium text-ink font-mono">
-                        {payment.bookingReference}
-                      </span>
-                      <span class="mt-0.5 block text-xs text-ink-muted">
-                        {formatDate(payment.paymentDate)}
-                      </span>
-                    </td>
-                    <td class="px-4 py-3">
-                      <span class="text-ink">{payment.guestName}</span>
-                      {#if payment.submittedByGuest}
-                        <span class="mt-0.5 block text-xs text-ink-muted">
-                          Submitted via guest portal
-                        </span>
-                      {/if}
-                    </td>
-                    <td class="px-4 py-3 capitalize text-ink-muted">
-                      {payment.type}
-                    </td>
-                    <td class="px-4 py-3 text-ink-muted">
-                      <span class="capitalize"
-                        >{payment.paymentMethod?.replace(/_/g, " ") ??
-                          "—"}</span
-                      >
-                      {#if payment.transactionReferenceCode}
-                        <span
-                          class="mt-0.5 block font-mono text-xs text-ink-faint"
-                        >
-                          {payment.transactionReferenceCode}
-                        </span>
-                      {/if}
-                    </td>
-                    <td
-                      class="px-4 py-3 text-right font-medium text-ink tabular-nums"
-                      data-numeric
-                    >
-                      {#if payment.type === "refund"}−{/if}{formatMoney(
-                        payment.amountCents,
-                      )}
-                      {#if payment.refundedCents > 0}
-                        <span class="mt-0.5 block text-xs text-error">
-                          Refunded {formatMoney(payment.refundedCents)}
-                        </span>
-                      {/if}
-                    </td>
-                    <td class="px-4 py-3">
-                      <Badge tone={paymentTone(payment.status)}>
-                        {paymentLabel(payment.status)}
-                      </Badge>
-                    </td>
-                    <td class="px-4 py-3 text-right">
-                      <div class="flex justify-end items-center gap-1.5">
-                        {#if payment.status === "pending"}
-                          <Button
-                            size="sm"
-                            onclick={() => review(payment, true)}
-                          >
-                            <Check class="size-3.5 mr-1" />
-                            Accept
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onclick={() => review(payment, false)}
-                          >
-                            <X class="size-3.5 mr-1" />
-                            Reject
-                          </Button>
-                        {/if}
-                        {#if payment.status === "succeeded" && payment.type !== "refund" && payment.amountCents > payment.refundedCents}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onclick={() => openRefund(payment)}
-                            title="Process refund"
-                          >
-                            <RotateCcw class="size-3.5 mr-1" />
-                            Refund
-                          </Button>
-                        {/if}
-                      </div>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                    <RotateCcw class="size-3.5 mr-1" />
+                    Refund
+                  </Button>
+                {/if}
+              </div>
+            </td>
+          {/snippet}
+        </Table>
       {/if}
     </div>
   {/if}

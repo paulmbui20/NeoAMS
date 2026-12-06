@@ -15,6 +15,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { Pencil, Plus, Trash2 } from "lucide-svelte";
 
@@ -236,42 +237,45 @@
         />
       </Card>
     {:else}
-      <Card padded={false}>
-        <div class="divide-y divide-line">
-          {#each expenseCategories as cat (cat.id)}
+      <Table
+        label="Expense categories"
+        minWidth="38rem"
+        columns={[
+          { key: "category", label: "Category" },
+          { key: "description", label: "Description" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={expenseCategories}
+      >
+        {#snippet row(cat)}
+          <td class="px-4 py-3 font-medium text-ink">{cat.name}</td>
+          <td class="px-4 py-3 text-ink-muted">
+            {cat.description ?? "—"}
+          </td>
+          <td class="px-4 py-3 text-right">
             <div
-              class="flex items-center justify-between gap-4 px-4 py-3 hover:bg-surface-muted transition-colors"
+              class="flex justify-end items-center gap-1.5 whitespace-nowrap"
             >
-              <div class="min-w-0">
-                <p class="font-medium text-ink">{cat.name}</p>
-                {#if cat.description}
-                  <p class="mt-0.5 text-xs text-ink-muted">
-                    {cat.description}
-                  </p>
-                {/if}
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onclick={() => editCategory(cat)}
-                  aria-label={`Edit ${cat.name}`}
-                >
-                  <Pencil class="size-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onclick={() => deleteExpenseCategory(cat)}
-                  aria-label={`Delete ${cat.name}`}
-                >
-                  <Trash2 class="size-3.5 text-error" />
-                </Button>
-              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => editCategory(cat)}
+                aria-label={`Edit ${cat.name}`}
+              >
+                <Pencil class="size-3.5" />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onclick={() => deleteExpenseCategory(cat)}
+                aria-label={`Delete ${cat.name}`}
+              >
+                <Trash2 class="size-3.5 text-error" />
+              </Button>
             </div>
-          {/each}
-        </div>
-      </Card>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}

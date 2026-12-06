@@ -15,6 +15,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { createDraft } from "$lib/utils/draft";
@@ -1175,74 +1176,74 @@
         />
       </div>
     {:else}
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {#each properties as property (property.id)}
-          <div class="panel p-4 flex flex-col justify-between">
-            <div>
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <p class="text-base font-semibold text-ink">
-                    {property.name}
-                  </p>
-                  <p class="mt-0.5 truncate text-xs text-ink-muted">
-                    {property.town}, {property.county}
-                  </p>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  {#if property.isActive}
-                    <Badge tone="success">Active</Badge>
-                  {:else}
-                    <Badge tone="neutral">Inactive</Badge>
-                  {/if}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => openOwnerManagement(property)}
-                    title="Manage property owners"
-                  >
-                    Owners
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => openEditProperty(property)}
-                    title="Edit property"
-                  >
-                    <Pencil class="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-
-              <dl class="mt-3 space-y-1 border-t border-line pt-3 text-xs">
-                <div class="flex justify-between gap-2">
-                  <dt class="text-ink-muted">Check in / out</dt>
-                  <dd class="font-medium text-ink tabular-nums">
-                    {property.checkInTime} / {property.checkOutTime}
-                  </dd>
-                </div>
-                <div class="flex justify-between gap-2">
-                  <dt class="text-ink-muted">Deposit required</dt>
-                  <dd class="font-medium text-ink tabular-nums">
-                    {property.depositPercent}%
-                  </dd>
-                </div>
-                {#if property.phone}
-                  <div class="flex justify-between gap-2">
-                    <dt class="text-ink-muted">Phone</dt>
-                    <dd class="text-ink">{property.phone}</dd>
-                  </div>
-                {/if}
-                <div class="flex justify-between gap-2">
-                  <dt class="text-ink-muted">Slug</dt>
-                  <dd class="truncate font-mono text-ink-faint">
-                    /{property.slug}
-                  </dd>
-                </div>
-              </dl>
+      <Table
+        label="Properties"
+        minWidth="68rem"
+        columns={[
+          { key: "property", label: "Property" },
+          { key: "location", label: "Location" },
+          { key: "checktimes", label: "Check-in / out" },
+          { key: "deposit", label: "Deposit", align: "right" },
+          { key: "status", label: "Status" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={properties}
+      >
+        {#snippet row(property)}
+          <td class="px-4 py-3">
+            <span class="font-medium text-ink">{property.name}</span>
+            <span class="mt-0.5 block font-mono text-xs text-ink-faint">
+              /{property.slug}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-ink-muted">
+            {property.town}, {property.county}
+            {#if property.phone}
+              <span class="mt-0.5 block text-xs text-ink-faint">
+                {property.phone}
+              </span>
+            {/if}
+          </td>
+          <td class="whitespace-nowrap px-4 py-3 text-ink-muted tabular-nums">
+            {property.checkInTime} / {property.checkOutTime}
+          </td>
+          <td
+            class="px-4 py-3 text-right font-medium text-ink tabular-nums"
+            data-numeric
+          >
+            {property.depositPercent}%
+          </td>
+          <td class="px-4 py-3">
+            {#if property.isActive}
+              <Badge tone="success">Active</Badge>
+            {:else}
+              <Badge tone="neutral">Inactive</Badge>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-right">
+            <div
+              class="flex justify-end items-center gap-1.5 whitespace-nowrap"
+            >
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openOwnerManagement(property)}
+                title="Manage property owners"
+              >
+                Owners
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => openEditProperty(property)}
+                title="Edit property"
+              >
+                <Pencil class="size-3.5" />
+              </Button>
             </div>
-          </div>
-        {/each}
-      </div>
+          </td>
+        {/snippet}
+      </Table>
     {/if}
   </div>
 {/if}
