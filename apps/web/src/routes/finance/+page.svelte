@@ -16,6 +16,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Table from "$lib/components/ui/Table.svelte";
@@ -29,7 +30,7 @@
     paymentTone,
     shillingsToCents,
   } from "$lib/ui/status";
-  import { RotateCcw, Check, X } from "lucide-svelte";
+  import { RotateCcw, Check, X, RefreshCw } from "lucide-svelte";
 
   type Summary = {
     roomRevenueCents: number;
@@ -94,6 +95,26 @@
     transactionReferenceCode: "",
   });
   let refundBusy = $state(false);
+
+  let q = $state("");
+
+  const filteredPayments = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return payments;
+    return payments.filter((payment) =>
+      [
+        payment.bookingReference,
+        payment.guestName,
+        payment.paymentMethod ?? "",
+        payment.transactionReferenceCode ?? "",
+        paymentLabel(payment.status),
+        paymentLabel(payment.type),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   const paymentMethodOptions = [
     { value: "mpesa", label: "M-PESA" },
@@ -454,10 +475,30 @@
 
     <!-- Payments List -->
     <div class="mt-6">
-      <div class="mb-3 flex items-center justify-between">
+      <div
+        class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+      >
         <h2 class="text-base font-semibold text-ink">
           Payments ({paymentTotal})
         </h2>
+        <div class="flex items-center gap-2">
+          <SearchField
+            bind:value={q}
+            placeholder="Search payments…"
+            label="Search payments"
+            class="sm:w-64"
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => void load()}
+            disabled={loading}
+            title="Refresh payments"
+          >
+            <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+            <span class="sr-only">Refresh</span>
+          </Button>
+        </div>
       </div>
 
       {#if payments.length === 0}
@@ -465,6 +506,13 @@
           <Empty
             title="No payments found"
             description="Guest payments and desk transactions will appear here."
+          />
+        </div>
+      {:else if filteredPayments.length === 0}
+        <div class="panel">
+          <Empty
+            title="No payments match your search"
+            description="Try a different booking reference, guest or reference code."
           />
         </div>
       {:else}
@@ -480,7 +528,7 @@
             { key: "status", label: "Status" },
             { key: "actions", label: "Actions", align: "right" },
           ]}
-          rows={payments}
+          rows={filteredPayments}
         >
           {#snippet row(payment)}
             <td class="px-4 py-3">

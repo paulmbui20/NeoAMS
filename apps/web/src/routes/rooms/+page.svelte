@@ -14,9 +14,11 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -31,6 +33,7 @@
     Check,
     Layers,
     DollarSign,
+    RefreshCw,
   } from "lucide-svelte";
 
   type Room = {
@@ -125,6 +128,29 @@
   });
   let editRoomBusy = $state(false);
   let editRoomErrors = $state<Record<string, string>>({});
+
+  let q = $state("");
+  let confirmDelete = $state<Room | null>(null);
+  let deleteBusy = $state(false);
+
+  const typeName = (id: number) =>
+    roomTypes.find((t) => t.id === id)?.name ?? "Room";
+
+  const filteredRooms = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return rooms;
+    return rooms.filter((room) =>
+      [
+        room.roomNumber,
+        room.floor ?? "",
+        room.description ?? "",
+        typeName(room.roomTypeId),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   async function load() {
     const propertyId = workspace.currentId;
@@ -338,19 +364,27 @@
     }
   }
 
-  async function deleteRoom(room: Room) {
+  function requestDeleteRoom(room: Room) {
+    confirmDelete = room;
+  }
+
+  async function deleteRoom() {
+    const room = confirmDelete;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
-    if (!window.confirm(`Delete room ${room.roomNumber}?`)) return;
+    if (room === null || propertyId === null) return;
+    deleteBusy = true;
     try {
       await api.delete(`/properties/${propertyId}/rooms/${room.id}`);
       toast.success(`Room ${room.roomNumber} deleted`);
+      confirmDelete = null;
       await load();
     } catch (err) {
       toast.error(
         "Could not delete room",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      deleteBusy = false;
     }
   }
 
@@ -366,9 +400,6 @@
     const id = workspace.currentId;
     if (id !== null && session.isSignedIn) void load();
   });
-
-  const typeName = (id: number) =>
-    roomTypes.find((t) => t.id === id)?.name ?? "Room";
 </script>
 
 <PageHeader
@@ -385,16 +416,33 @@
   <div
     class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
   >
-    <div class="flex items-center gap-2">
-      <div class="sm:w-56">
+    <div class="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+      <SearchField
+        bind:value={q}
+        placeholder="Search rooms…"
+        label="Search rooms"
+        class="sm:max-w-xs"
+      />
+      <div class="sm:w-52">
         <Select bind:value={status} options={statusOptions} />
       </div>
-      <span class="text-xs text-ink-muted">
-        {rooms.length} room{rooms.length === 1 ? "" : "s"}
+      <span class="whitespace-nowrap text-xs text-ink-muted">
+        {filteredRooms.length} of {rooms.length} room{rooms.length === 1
+          ? ""
+          : "s"}
       </span>
     </div>
 
     <div class="flex gap-2">
+      <Button
+        variant="secondary"
+        onclick={() => void load()}
+        disabled={loading}
+        title="Refresh rooms"
+      >
+        <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+        <span class="sr-only">Refresh</span>
+      </Button>
       <Button onclick={openAddRoomModal}>
         <Plus class="size-4 mr-1.5" />
         New Room
@@ -419,6 +467,13 @@
           : "Get started by adding your first room type and room."}
       />
     </div>
+  {:else if filteredRooms.length === 0}
+    <div class="panel">
+      <Empty
+        title="No rooms match your search"
+        description="Try a different number, floor or category."
+      />
+    </div>
   {:else}
     <Table
       label="Rooms"
@@ -431,7 +486,7 @@
         { key: "update", label: "Update status" },
         { key: "actions", label: "Actions", align: "right" },
       ]}
-      rows={rooms}
+      rows={filteredRooms}
     >
       {#snippet row(room)}
         <td class="px-4 py-3">
@@ -480,7 +535,7 @@
             <Button
               size="sm"
               variant="ghost"
-              onclick={() => deleteRoom(room)}
+              onclick={() => requestDeleteRoom(room)}
               title="Delete room"
               aria-label={`Delete room ${room.roomNumber}`}
             >
@@ -716,3 +771,13 @@
     </div>
   {/snippet}
 </Modal>
+
+<ConfirmDialog
+  open={confirmDelete !== null}
+  title="Delete room"
+  description={`Delete room ${confirmDelete?.roomNumber ?? ""}? This cannot be undone, and the room must not have active bookings.`}
+  confirmLabel="Delete room"
+  loading={deleteBusy}
+  onconfirm={() => void deleteRoom()}
+  oncancel={() => (confirmDelete = null)}
+/>

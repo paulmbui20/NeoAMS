@@ -15,7 +15,6 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -35,7 +34,6 @@
     MapPin,
     Eye,
     Calendar,
-    X,
   } from "lucide-svelte";
 
   type Guest = {
@@ -504,78 +502,83 @@
     </Table>
   {/if}
 
-  <!-- Guest Details Drawer/Modal -->
-  {#if openGuest}
-    <div class="mt-6">
-      <Card
-        title={fullName(openGuest)}
-        description={`${openGuest.phone}${openGuest.email ? ` · ${openGuest.email}` : ""}`}
-      >
-        {#snippet actions()}
-          <Button size="sm" variant="ghost" onclick={() => (openGuest = null)}>
-            <X class="size-4 mr-1" />
-            Close
-          </Button>
-        {/snippet}
+  <!-- Guest Details Modal -->
+  <Modal
+    title={openGuest ? fullName(openGuest) : "Guest details"}
+    open={openGuest !== null}
+    onclose={() => (openGuest = null)}
+    width="max-w-3xl"
+  >
+    {#if openGuest}
+      <p class="text-sm text-ink-muted">
+        {openGuest.phone}{openGuest.email ? ` · ${openGuest.email}` : ""}
+      </p>
 
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Country</p>
-            <p class="mt-0.5 text-sm text-ink">{openGuest.country ?? "—"}</p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Nationality</p>
-            <p class="mt-0.5 text-sm text-ink">
-              {openGuest.nationality ?? "—"}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Date of Birth</p>
-            <p class="mt-0.5 text-sm text-ink">
-              {openGuest.dateOfBirth ? formatDate(openGuest.dateOfBirth) : "—"}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-ink-muted">Address</p>
-            <p class="mt-0.5 text-sm text-ink">{openGuest.address ?? "—"}</p>
-          </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Country</p>
+          <p class="mt-0.5 text-sm text-ink">{openGuest.country ?? "—"}</p>
         </div>
-
-        <div class="mt-5 border-t border-line pt-4">
-          <p
-            class="text-xs font-semibold text-ink-muted uppercase tracking-wider mb-2"
-          >
-            Stay History ({openGuest.bookings.length})
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Nationality</p>
+          <p class="mt-0.5 text-sm text-ink">
+            {openGuest.nationality ?? "—"}
           </p>
-          {#if openGuest.bookings.length === 0}
-            <p class="text-xs text-ink-muted">
-              No reservations recorded for this guest yet.
-            </p>
-          {:else}
-            <ul class="divide-y divide-line">
-              {#each openGuest.bookings as stay (stay.id)}
-                <li class="flex items-center justify-between py-2 text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono font-medium text-ink"
-                      >{stay.reference}</span
-                    >
-                    <span class="text-ink-muted">
-                      {formatDate(stay.checkInDate)} → {formatDate(
-                        stay.checkOutDate,
-                      )}
-                    </span>
-                  </div>
-                  <Badge tone={bookingTone(stay.status)}>
-                    {bookingLabel(stay.status)}
-                  </Badge>
-                </li>
-              {/each}
-            </ul>
-          {/if}
         </div>
-      </Card>
-    </div>
-  {/if}
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Date of Birth</p>
+          <p class="mt-0.5 text-sm text-ink">
+            {openGuest.dateOfBirth ? formatDate(openGuest.dateOfBirth) : "—"}
+          </p>
+        </div>
+        <div>
+          <p class="text-xs font-medium text-ink-muted">Address</p>
+          <p class="mt-0.5 text-sm text-ink">{openGuest.address ?? "—"}</p>
+        </div>
+      </div>
+
+      <div class="mt-5 border-t border-line pt-4">
+        <p
+          class="mb-2 text-xs font-semibold tracking-wider text-ink-muted uppercase"
+        >
+          Stay History ({openGuest.bookings.length})
+        </p>
+        {#if openGuest.bookings.length === 0}
+          <p class="text-xs text-ink-muted">
+            No reservations recorded for this guest yet.
+          </p>
+        {:else}
+          <ul class="divide-y divide-line">
+            {#each openGuest.bookings as stay (stay.id)}
+              <li class="flex items-center justify-between py-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono font-medium text-ink"
+                    >{stay.reference}</span
+                  >
+                  <span class="text-ink-muted">
+                    {formatDate(stay.checkInDate)} → {formatDate(
+                      stay.checkOutDate,
+                    )}
+                  </span>
+                </div>
+                <Badge tone={bookingTone(stay.status)}>
+                  {bookingLabel(stay.status)}
+                </Badge>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+
+    {#snippet footer()}
+      <div class="flex justify-end">
+        <Button variant="secondary" onclick={() => (openGuest = null)}>
+          Close
+        </Button>
+      </div>
+    {/snippet}
+  </Modal>
 {/if}
 
 <!-- Multi-Step Add Guest Modal -->

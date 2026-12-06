@@ -13,12 +13,15 @@
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
-  import { Pencil, Plus, Trash2 } from "lucide-svelte";
+  import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-svelte";
 
   type PaymentOption = {
     id: number;
@@ -47,6 +50,27 @@
     isActive: true,
   });
   let paymentOptionBusy = $state(false);
+
+  let q = $state("");
+  let confirmArchive = $state<PaymentOption | null>(null);
+  let archiveBusy = $state(false);
+
+  const filteredPaymentOptions = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return paymentOptions;
+    return paymentOptions.filter((option) =>
+      [
+        option.label,
+        option.kind.replace(/_/g, " "),
+        option.accountNumber ?? "",
+        option.accountName ?? "",
+        option.instructions ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   const canManagePaymentOptions = $derived(
     session.isAdmin || workspace.current?.role === "owner",
@@ -158,20 +182,29 @@
     }
   }
 
-  async function archivePaymentOption(option: PaymentOption) {
+  function requestArchivePaymentOption(option: PaymentOption) {
+    confirmArchive = option;
+  }
+
+  async function archivePaymentOption() {
+    const option = confirmArchive;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
+    if (option === null || propertyId === null) return;
+    archiveBusy = true;
     try {
       await api.delete(
         `/properties/${propertyId}/payment-options/${option.id}`,
       );
       toast.success("Payment option archived", option.label);
+      confirmArchive = null;
       await loadPaymentOptions();
     } catch (err) {
       toast.error(
         "Could not archive payment option",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      archiveBusy = false;
     }
   }
 
@@ -194,11 +227,22 @@
   description="Configure M-Pesa, bank transfer, and other payment options for this property."
 >
   {#snippet actions()}
-    {#if workspace.currentId && canManagePaymentOptions && !editorOpen}
-      <Button onclick={() => openPaymentOption()}>
-        <Plus class="mr-1.5 size-4" />
-        Add payment method
-      </Button>
+    {#if workspace.currentId && canManagePaymentOptions}
+      <div class="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          onclick={() => void loadPaymentOptions()}
+          disabled={loading}
+          title="Refresh payment methods"
+        >
+          <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+          <span class="sr-only">Refresh</span>
+        </Button>
+        <Button onclick={() => openPaymentOption()}>
+          <Plus class="mr-1.5 size-4" />
+          Add payment method
+        </Button>
+      </div>
     {/if}
   {/snippet}
 </PageHeader>
@@ -216,105 +260,21 @@
   </Card>
 {:else}
   <div class="space-y-4">
-    {#if editorOpen}
-      <Card
-        title={editingPaymentOptionId === null
-          ? "Add payment method"
-          : "Edit payment method"}
-      >
-        <form
-          class="grid gap-3 sm:grid-cols-2"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void submitPaymentOption();
-          }}
-        >
-          <Field label="Method" required>
-            {#snippet children({ id, describedBy })}
-              <select
-                {id}
-                aria-describedby={describedBy}
-                class="input w-full"
-                bind:value={paymentOptionForm.kind}
-              >
-                <option value="mpesa_till">M-Pesa Till</option>
-                <option value="mpesa_paybill">M-Pesa Paybill</option>
-                <option value="mpesa_send_money">M-Pesa Send Money</option>
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="other">Other</option>
-              </select>
-            {/snippet}
-          </Field>
-          <Field label="Display Label" required>
-            {#snippet children({ id, describedBy })}
-              <Input {id} {describedBy} bind:value={paymentOptionForm.label} />
-            {/snippet}
-          </Field>
-          <Field label="Account / Till Number">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={paymentOptionForm.accountNumber}
-              />
-            {/snippet}
-          </Field>
-          <Field label="Account Name">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={paymentOptionForm.accountName}
-              />
-            {/snippet}
-          </Field>
-          <Field label="Instructions">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={paymentOptionForm.instructions}
-              />
-            {/snippet}
-          </Field>
-          <Field label="Sort Order">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="number"
-                min="0"
-                max="1000"
-                bind:value={paymentOptionForm.sortOrder}
-              />
-            {/snippet}
-          </Field>
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" bind:checked={paymentOptionForm.isActive} />
-            Available to guests
-          </label>
-
-          <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              onclick={closeEditor}
-              disabled={paymentOptionBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              loading={paymentOptionBusy}
-              disabled={paymentOptionBusy}
-            >
-              {editingPaymentOptionId === null
-                ? "Create Method"
-                : "Save Changes"}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    {/if}
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        placeholder="Search payment methods…"
+        label="Search payment methods"
+        class="sm:max-w-xs"
+      />
+      {#if q}
+        <p class="text-xs text-ink-muted">
+          {filteredPaymentOptions.length} of {paymentOptions.length} shown
+        </p>
+      {/if}
+    </div>
 
     {#if error}
       <div class="panel p-6 text-sm text-error">{error}</div>
@@ -329,6 +289,13 @@
           description="Add a payment method so guests and staff know how to settle bookings."
         />
       </Card>
+    {:else if filteredPaymentOptions.length === 0}
+      <div class="panel">
+        <Empty
+          title="No payment methods match your search"
+          description="Try a different label, account or instruction."
+        />
+      </div>
     {:else}
       <Table
         label="Payment methods"
@@ -340,7 +307,7 @@
           { key: "status", label: "Availability" },
           { key: "actions", label: "Actions", align: "right" },
         ]}
-        rows={paymentOptions}
+        rows={filteredPaymentOptions}
       >
         {#snippet row(option)}
           <td class="px-4 py-3">
@@ -386,7 +353,7 @@
                   size="sm"
                   variant="ghost"
                   aria-label={`Archive ${option.label}`}
-                  onclick={() => archivePaymentOption(option)}
+                  onclick={() => requestArchivePaymentOption(option)}
                 >
                   <Trash2 class="size-3.5 text-error" />
                 </Button>
@@ -398,3 +365,104 @@
     {/if}
   </div>
 {/if}
+
+<Modal
+  open={editorOpen}
+  title={editingPaymentOptionId === null
+    ? "Add payment method"
+    : "Edit payment method"}
+  onclose={closeEditor}
+  width="max-w-2xl"
+>
+  <form
+    class="grid gap-3 sm:grid-cols-2"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void submitPaymentOption();
+    }}
+  >
+    <Field label="Method" required>
+      {#snippet children({ id, describedBy })}
+        <select
+          {id}
+          aria-describedby={describedBy}
+          class="input w-full"
+          bind:value={paymentOptionForm.kind}
+        >
+          <option value="mpesa_till">M-Pesa Till</option>
+          <option value="mpesa_paybill">M-Pesa Paybill</option>
+          <option value="mpesa_send_money">M-Pesa Send Money</option>
+          <option value="bank_transfer">Bank Transfer</option>
+          <option value="other">Other</option>
+        </select>
+      {/snippet}
+    </Field>
+    <Field label="Display Label" required>
+      {#snippet children({ id, describedBy })}
+        <Input {id} {describedBy} bind:value={paymentOptionForm.label} />
+      {/snippet}
+    </Field>
+    <Field label="Account / Till Number">
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          bind:value={paymentOptionForm.accountNumber}
+        />
+      {/snippet}
+    </Field>
+    <Field label="Account Name">
+      {#snippet children({ id, describedBy })}
+        <Input {id} {describedBy} bind:value={paymentOptionForm.accountName} />
+      {/snippet}
+    </Field>
+    <Field label="Instructions">
+      {#snippet children({ id, describedBy })}
+        <Input {id} {describedBy} bind:value={paymentOptionForm.instructions} />
+      {/snippet}
+    </Field>
+    <Field label="Sort Order">
+      {#snippet children({ id, describedBy })}
+        <Input
+          {id}
+          {describedBy}
+          type="number"
+          min="0"
+          max="1000"
+          bind:value={paymentOptionForm.sortOrder}
+        />
+      {/snippet}
+    </Field>
+    <label class="flex items-center gap-2 text-sm text-ink">
+      <input type="checkbox" bind:checked={paymentOptionForm.isActive} />
+      Available to guests
+    </label>
+
+    <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+      <Button
+        variant="secondary"
+        onclick={closeEditor}
+        disabled={paymentOptionBusy}
+      >
+        Cancel
+      </Button>
+      <Button
+        type="submit"
+        loading={paymentOptionBusy}
+        disabled={paymentOptionBusy}
+      >
+        {editingPaymentOptionId === null ? "Create Method" : "Save Changes"}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<ConfirmDialog
+  open={confirmArchive !== null}
+  title="Archive payment method"
+  description={`Archive “${confirmArchive?.label ?? ""}”? It will no longer be shown to guests or staff.`}
+  confirmLabel="Archive method"
+  loading={archiveBusy}
+  onconfirm={() => void archivePaymentOption()}
+  oncancel={() => (confirmArchive = null)}
+/>

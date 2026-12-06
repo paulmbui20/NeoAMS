@@ -15,9 +15,11 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -30,6 +32,7 @@
     Search,
     UserCheck,
     UserPlus,
+    RefreshCw,
   } from "lucide-svelte";
 
   type StaffMember = {
@@ -74,6 +77,25 @@
   let role = $state("staff");
   let busy = $state(false);
   let fieldErrors = $state<Record<string, string>>({});
+
+  let q = $state("");
+  let confirmRemove = $state<StaffMember | null>(null);
+  let removeBusy = $state(false);
+  let resetTarget = $state<StaffMember | null>(null);
+  let resetBusy = $state(false);
+  let roleTarget = $state<{ member: StaffMember; role: string } | null>(null);
+  let roleBusy = $state(false);
+
+  const filteredStaff = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return staff;
+    return staff.filter((member) =>
+      [member.name, member.email, roleLabel(member.role)]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   async function load() {
     const propertyId = workspace.currentId;
@@ -178,29 +200,45 @@
     }
   }
 
-  async function setRole(member: StaffMember, nextRole: string) {
+  function requestRoleChange(member: StaffMember, nextRole: string) {
+    if (nextRole === member.role) return;
+    roleTarget = { member, role: nextRole };
+  }
+
+  async function applyRoleChange() {
+    const target = roleTarget;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
+    if (target === null || propertyId === null) return;
+    roleBusy = true;
     try {
-      await api.patch(`/properties/${propertyId}/staff/${member.id}`, {
-        role: nextRole,
+      await api.patch(`/properties/${propertyId}/staff/${target.member.id}`, {
+        role: target.role,
       });
       toast.success(
         "Role changed",
-        `${member.name} is now ${roleLabel(nextRole).toLowerCase()}.`,
+        `${target.member.name} is now ${roleLabel(target.role).toLowerCase()}.`,
       );
+      roleTarget = null;
       await load();
     } catch (err) {
       toast.error(
         "Role could not be changed",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      roleBusy = false;
     }
   }
 
-  async function resetPassword(member: StaffMember) {
+  function requestResetPassword(member: StaffMember) {
+    resetTarget = member;
+  }
+
+  async function resetPassword() {
+    const member = resetTarget;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
+    if (member === null || propertyId === null) return;
+    resetBusy = true;
     const generated = `Neo${Math.random().toString(36).slice(2, 8)}${Math.floor(
       Math.random() * 100,
     )}`;
@@ -210,33 +248,38 @@
         { newPassword: generated },
       );
       toast.success(`Temporary password for ${member.name}`, generated);
+      resetTarget = null;
     } catch (err) {
       toast.error(
         "Password could not be reset",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      resetBusy = false;
     }
   }
 
-  async function remove(member: StaffMember) {
+  function requestRemove(member: StaffMember) {
+    confirmRemove = member;
+  }
+
+  async function remove() {
+    const member = confirmRemove;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
-    if (
-      !confirm(
-        `Remove ${member.name} from this property? They will no longer have access.`,
-      )
-    ) {
-      return;
-    }
+    if (member === null || propertyId === null) return;
+    removeBusy = true;
     try {
       await api.delete(`/properties/${propertyId}/staff/${member.id}`);
       toast.success("Removed from roster", `${member.name} has been removed.`);
+      confirmRemove = null;
       await load();
     } catch (err) {
       toast.error(
         "Could not remove member",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      removeBusy = false;
     }
   }
 
@@ -272,10 +315,21 @@
   description="The roster of the property and who is allowed to work here."
 >
   {#snippet actions()}
-    <Button onclick={openAddModal}>
-      <Plus class="size-4 mr-1.5" />
-      Add Member
-    </Button>
+    <div class="flex items-center gap-2">
+      <Button
+        variant="secondary"
+        onclick={() => void load()}
+        disabled={loading}
+        title="Refresh roster"
+      >
+        <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+        <span class="sr-only">Refresh</span>
+      </Button>
+      <Button onclick={openAddModal}>
+        <Plus class="size-4 mr-1.5" />
+        Add Member
+      </Button>
+    </div>
   {/snippet}
 </PageHeader>
 
@@ -287,78 +341,109 @@
   <div class="panel p-6">
     <p class="text-sm text-error">{error}</p>
   </div>
-{:else if loading && staff.length === 0}
-  <div class="panel p-6 text-center text-sm text-ink-muted">
-    Loading roster…
-  </div>
-{:else if staff.length === 0}
-  <div class="panel">
-    <Empty
-      title="Nobody on the roster"
-      description="Add team members to allow them to manage bookings and rooms in this property."
-    />
-  </div>
 {:else}
-  <Table
-    label="Staff roster"
-    minWidth="52rem"
-    columns={[
-      { key: "member", label: "Staff member" },
-      { key: "email", label: "Email" },
-      { key: "role", label: "Assigned role" },
-      { key: "status", label: "Account status" },
-      { key: "actions", label: "Actions", align: "right" },
-    ]}
-    rows={staff}
-  >
-    {#snippet row(member)}
-      <td class="px-4 py-3 font-medium text-ink">{member.name}</td>
-      <td class="px-4 py-3 text-ink-muted">{member.email}</td>
-      <td class="px-4 py-3">
-        {#if session.isAdmin || workspace.current?.role === "owner"}
-          <div class="w-36">
-            <Select
-              value={member.role}
-              options={roleOptions}
-              onchange={(next) => setRole(member, next)}
-            />
-          </div>
-        {:else}
-          <Badge>{roleLabel(member.role)}</Badge>
-        {/if}
-      </td>
-      <td class="px-4 py-3">
-        {#if member.banned}
-          <Badge tone="error">Banned</Badge>
-        {:else if member.mustChangePassword}
-          <Badge tone="warning">Must change password</Badge>
-        {:else}
-          <Badge tone="success">Active</Badge>
-        {/if}
-      </td>
-      <td class="px-4 py-3 text-right">
-        <div class="flex justify-end items-center gap-1.5 whitespace-nowrap">
-          <Button
-            size="sm"
-            variant="secondary"
-            onclick={() => resetPassword(member)}
-            title="Generate temporary password"
-          >
-            <KeyRound class="size-3.5 mr-1" />
-            Reset
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onclick={() => remove(member)}
-            title="Remove from roster"
-          >
-            <UserMinus class="size-3.5 text-error" />
-          </Button>
-        </div>
-      </td>
-    {/snippet}
-  </Table>
+  <div class="space-y-4">
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        placeholder="Search staff…"
+        label="Search staff roster"
+        class="sm:max-w-xs"
+      />
+      {#if q}
+        <p class="text-xs text-ink-muted">
+          {filteredStaff.length} of {staff.length} shown
+        </p>
+      {/if}
+    </div>
+
+    {#if loading && staff.length === 0}
+      <div class="panel p-6 text-center text-sm text-ink-muted">
+        Loading roster…
+      </div>
+    {:else if staff.length === 0}
+      <div class="panel">
+        <Empty
+          title="Nobody on the roster"
+          description="Add team members to allow them to manage bookings and rooms in this property."
+        />
+      </div>
+    {:else if filteredStaff.length === 0}
+      <div class="panel">
+        <Empty
+          title="No staff match your search"
+          description="Try a different name, email or role."
+        />
+      </div>
+    {:else}
+      <Table
+        label="Staff roster"
+        minWidth="52rem"
+        columns={[
+          { key: "member", label: "Staff member" },
+          { key: "email", label: "Email" },
+          { key: "role", label: "Assigned role" },
+          { key: "status", label: "Account status" },
+          { key: "actions", label: "Actions", align: "right" },
+        ]}
+        rows={filteredStaff}
+      >
+        {#snippet row(member)}
+          <td class="px-4 py-3 font-medium text-ink">{member.name}</td>
+          <td class="px-4 py-3 text-ink-muted">{member.email}</td>
+          <td class="px-4 py-3">
+            {#if session.isAdmin || workspace.current?.role === "owner"}
+              <div class="w-36">
+                <Select
+                  value={roleTarget?.member.id === member.id
+                    ? roleTarget.role
+                    : member.role}
+                  options={roleOptions}
+                  onchange={(next) => requestRoleChange(member, next)}
+                />
+              </div>
+            {:else}
+              <Badge>{roleLabel(member.role)}</Badge>
+            {/if}
+          </td>
+          <td class="px-4 py-3">
+            {#if member.banned}
+              <Badge tone="error">Banned</Badge>
+            {:else if member.mustChangePassword}
+              <Badge tone="warning">Must change password</Badge>
+            {:else}
+              <Badge tone="success">Active</Badge>
+            {/if}
+          </td>
+          <td class="px-4 py-3 text-right">
+            <div
+              class="flex justify-end items-center gap-1.5 whitespace-nowrap"
+            >
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => requestResetPassword(member)}
+                title="Generate temporary password"
+              >
+                <KeyRound class="size-3.5 mr-1" />
+                Reset
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onclick={() => requestRemove(member)}
+                title="Remove from roster"
+              >
+                <UserMinus class="size-3.5 text-error" />
+              </Button>
+            </div>
+          </td>
+        {/snippet}
+      </Table>
+    {/if}
+  </div>
 {/if}
 
 <!-- Add Staff Modal -->
@@ -521,3 +606,36 @@
     </div>
   {/snippet}
 </Modal>
+
+<ConfirmDialog
+  open={resetTarget !== null}
+  title="Reset password"
+  description={`Generate a temporary password for ${resetTarget?.name ?? "this member"}? Their current password will stop working immediately.`}
+  confirmLabel="Reset password"
+  loading={resetBusy}
+  onconfirm={() => void resetPassword()}
+  oncancel={() => (resetTarget = null)}
+/>
+
+<ConfirmDialog
+  open={roleTarget !== null}
+  title="Change staff role"
+  description={roleTarget
+    ? `Change ${roleTarget.member.name} from ${roleLabel(roleTarget.member.role)} to ${roleLabel(roleTarget.role)}?`
+    : ""}
+  confirmLabel="Change role"
+  tone={roleTarget?.role === "owner" ? "danger" : "default"}
+  loading={roleBusy}
+  onconfirm={() => void applyRoleChange()}
+  oncancel={() => (roleTarget = null)}
+/>
+
+<ConfirmDialog
+  open={confirmRemove !== null}
+  title="Remove from roster"
+  description={`Remove ${confirmRemove?.name ?? "this member"} from this property? They will no longer have access.`}
+  confirmLabel="Remove member"
+  loading={removeBusy}
+  onconfirm={() => void remove()}
+  oncancel={() => (confirmRemove = null)}
+/>

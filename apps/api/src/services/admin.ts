@@ -1,7 +1,7 @@
 // src/services/admin.ts
 // Global administration: properties and user accounts.
 // The god account (global admin) is the only role that reaches these.
-import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, like, notExists, or, sql } from "drizzle-orm";
 import {
   ConflictError,
   ForbiddenError,
@@ -147,7 +147,20 @@ export const createAdminService = ({
     return getProperty(id);
   };
 
-  const listLegacyDeskGuests = (query: { limit: number; offset: number }) => {
+  const listLegacyDeskGuests = (query: {
+    limit: number;
+    offset: number;
+    q?: string;
+  }) => {
+    const term = query.q?.trim();
+    const search = term
+      ? or(
+          like(guests.firstName, `%${term}%`),
+          like(guests.lastName, `%${term}%`),
+          like(guests.email, `%${term}%`),
+          like(guests.phone, `%${term}%`),
+        )
+      : undefined;
     const where = and(
       isNull(guests.propertyId),
       isNull(guests.userId),
@@ -163,6 +176,7 @@ export const createAdminService = ({
           .from(additionalGuests)
           .where(eq(additionalGuests.guestId, guests.id)),
       ),
+      search,
     );
     const rows = db
       .select({

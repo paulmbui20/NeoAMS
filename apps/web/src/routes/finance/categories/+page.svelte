@@ -12,12 +12,15 @@
   import PropertyRequired from "$lib/components/shell/PropertyRequired.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
-  import { Pencil, Plus, Trash2 } from "lucide-svelte";
+  import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-svelte";
 
   type ExpenseCategory = {
     id: number;
@@ -33,6 +36,21 @@
   let editingCategoryId = $state<number | null>(null);
   let categoryForm = $state({ name: "", description: "" });
   let categoryBusy = $state(false);
+
+  let q = $state("");
+  let confirmDelete = $state<ExpenseCategory | null>(null);
+  let deleteBusy = $state(false);
+
+  const filteredCategories = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return expenseCategories;
+    return expenseCategories.filter((category) =>
+      [category.name, category.description ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   async function loadCategories() {
     const propertyId = workspace.currentId;
@@ -117,22 +135,30 @@
     }
   }
 
-  async function deleteExpenseCategory(category: ExpenseCategory) {
+  function requestDeleteCategory(category: ExpenseCategory) {
+    confirmDelete = category;
+  }
+
+  async function deleteExpenseCategory() {
+    const category = confirmDelete;
     const propertyId = workspace.currentId;
-    if (propertyId === null) return;
-    if (!window.confirm(`Delete expense category "${category.name}"?`)) return;
+    if (category === null || propertyId === null) return;
+    deleteBusy = true;
     try {
       await api.delete(
         `/properties/${propertyId}/expense-categories/${category.id}`,
       );
       toast.success("Category deleted", category.name);
       if (editingCategoryId === category.id) closeEditor();
+      confirmDelete = null;
       await loadCategories();
     } catch (err) {
       toast.error(
         "Could not delete category",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    } finally {
+      deleteBusy = false;
     }
   }
 
@@ -155,11 +181,22 @@
   description="Organize operational costs into clear reporting categories."
 >
   {#snippet actions()}
-    {#if workspace.currentId && !editorOpen}
-      <Button onclick={newCategory}>
-        <Plus class="size-4 mr-1.5" />
-        New Category
-      </Button>
+    {#if workspace.currentId}
+      <div class="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          onclick={() => void loadCategories()}
+          disabled={loading}
+          title="Refresh categories"
+        >
+          <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+          <span class="sr-only">Refresh</span>
+        </Button>
+        <Button onclick={newCategory}>
+          <Plus class="size-4 mr-1.5" />
+          New Category
+        </Button>
+      </div>
     {/if}
   {/snippet}
 </PageHeader>
@@ -170,58 +207,21 @@
   <PropertyRequired />
 {:else}
   <div class="space-y-4">
-    {#if editorOpen}
-      <Card
-        title={editingCategoryId !== null ? "Edit Category" : "New Category"}
-      >
-        <form
-          class="space-y-3"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void submitCategory();
-          }}
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <Field label="Category Name" required>
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={categoryForm.name}
-                  placeholder="e.g. Utilities, Maintenance, Salaries"
-                />
-              {/snippet}
-            </Field>
-            <Field label="Description">
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  bind:value={categoryForm.description}
-                  placeholder="Optional details…"
-                />
-              {/snippet}
-            </Field>
-          </div>
-          <div class="flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              onclick={closeEditor}
-              disabled={categoryBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              loading={categoryBusy}
-              disabled={categoryBusy}
-            >
-              {editingCategoryId !== null ? "Save Category" : "Create Category"}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    {/if}
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        placeholder="Search categories…"
+        label="Search categories"
+        class="sm:max-w-xs"
+      />
+      {#if q}
+        <p class="text-xs text-ink-muted">
+          {filteredCategories.length} of {expenseCategories.length} shown
+        </p>
+      {/if}
+    </div>
 
     {#if error}
       <div class="panel p-6 text-sm text-error">{error}</div>
@@ -236,6 +236,13 @@
           description="Create categories to classify property expenses."
         />
       </Card>
+    {:else if filteredCategories.length === 0}
+      <div class="panel">
+        <Empty
+          title="No categories match your search"
+          description="Try a different name or clear the search."
+        />
+      </div>
     {:else}
       <Table
         label="Expense categories"
@@ -245,7 +252,7 @@
           { key: "description", label: "Description" },
           { key: "actions", label: "Actions", align: "right" },
         ]}
-        rows={expenseCategories}
+        rows={filteredCategories}
       >
         {#snippet row(cat)}
           <td class="px-4 py-3 font-medium text-ink">{cat.name}</td>
@@ -267,7 +274,7 @@
               <Button
                 size="sm"
                 variant="ghost"
-                onclick={() => deleteExpenseCategory(cat)}
+                onclick={() => requestDeleteCategory(cat)}
                 aria-label={`Delete ${cat.name}`}
               >
                 <Trash2 class="size-3.5 text-error" />
@@ -279,3 +286,59 @@
     {/if}
   </div>
 {/if}
+
+<Modal
+  open={editorOpen}
+  title={editingCategoryId !== null ? "Edit Category" : "New Category"}
+  onclose={closeEditor}
+  width="max-w-lg"
+>
+  <form
+    class="space-y-3"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void submitCategory();
+    }}
+  >
+    <div class="grid gap-3 sm:grid-cols-2">
+      <Field label="Category Name" required>
+        {#snippet children({ id, describedBy })}
+          <Input
+            {id}
+            {describedBy}
+            bind:value={categoryForm.name}
+            placeholder="e.g. Utilities, Maintenance, Salaries"
+          />
+        {/snippet}
+      </Field>
+      <Field label="Description">
+        {#snippet children({ id, describedBy })}
+          <Input
+            {id}
+            {describedBy}
+            bind:value={categoryForm.description}
+            placeholder="Optional details…"
+          />
+        {/snippet}
+      </Field>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <Button variant="secondary" onclick={closeEditor} disabled={categoryBusy}>
+        Cancel
+      </Button>
+      <Button type="submit" loading={categoryBusy} disabled={categoryBusy}>
+        {editingCategoryId !== null ? "Save Category" : "Create Category"}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<ConfirmDialog
+  open={confirmDelete !== null}
+  title="Delete expense category"
+  description={`Delete “${confirmDelete?.name ?? ""}”? Expenses already filed under it are not removed.`}
+  confirmLabel="Delete category"
+  loading={deleteBusy}
+  onconfirm={() => void deleteExpenseCategory()}
+  oncancel={() => (confirmDelete = null)}
+/>

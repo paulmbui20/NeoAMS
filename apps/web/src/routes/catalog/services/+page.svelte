@@ -13,9 +13,12 @@
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Card from "$lib/components/ui/Card.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import Modal from "$lib/components/ui/Modal.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
@@ -23,7 +26,7 @@
     formatMoney,
     shillingsToCents,
   } from "$lib/ui/status";
-  import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-svelte";
+  import { Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-svelte";
 
   type Service = {
     id: number;
@@ -45,6 +48,21 @@
     description: "",
     priceShillings: 0,
     isActive: true,
+  });
+
+  let q = $state("");
+  let confirmArchive = $state<Service | null>(null);
+  let archiveBusy = $state(false);
+
+  const filteredServices = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return services;
+    return services.filter((service) =>
+      [service.name, service.description ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
   });
 
   async function load() {
@@ -142,25 +160,48 @@
     }
   }
 
-  async function archiveService(service: Service) {
+  function requestArchiveService(service: Service) {
+    if (!service.isActive) {
+      void restoreService(service);
+      return;
+    }
+    confirmArchive = service;
+  }
+
+  async function restoreService(service: Service) {
     const propertyId = workspace.currentId;
     if (propertyId === null) return;
     try {
-      if (service.isActive) {
-        await api.delete(`/properties/${propertyId}/services/${service.id}`);
-        toast.success("Service archived", service.name);
-      } else {
-        await api.patch(`/properties/${propertyId}/services/${service.id}`, {
-          isActive: true,
-        });
-        toast.success("Service restored", service.name);
-      }
+      await api.patch(`/properties/${propertyId}/services/${service.id}`, {
+        isActive: true,
+      });
+      toast.success("Service restored", service.name);
       await load();
     } catch (err) {
       toast.error(
-        "Could not update service",
+        "Could not restore service",
         err instanceof ApiError ? err.message : "Please try again.",
       );
+    }
+  }
+
+  async function archiveService() {
+    const service = confirmArchive;
+    const propertyId = workspace.currentId;
+    if (service === null || propertyId === null) return;
+    archiveBusy = true;
+    try {
+      await api.delete(`/properties/${propertyId}/services/${service.id}`);
+      toast.success("Service archived", service.name);
+      confirmArchive = null;
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not archive service",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      archiveBusy = false;
     }
   }
 </script>
@@ -170,11 +211,22 @@
   description="Manage extra services and add-ons guests can include in a booking."
 >
   {#snippet actions()}
-    {#if workspace.currentId && !formOpen}
-      <Button onclick={() => openService()}>
-        <Plus class="mr-1.5 size-4" />
-        Add service
-      </Button>
+    {#if workspace.currentId}
+      <div class="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          onclick={() => void load()}
+          disabled={loading}
+          title="Refresh services"
+        >
+          <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+          <span class="sr-only">Refresh</span>
+        </Button>
+        <Button onclick={() => openService()}>
+          <Plus class="mr-1.5 size-4" />
+          Add service
+        </Button>
+      </div>
     {/if}
   {/snippet}
 </PageHeader>
@@ -185,60 +237,21 @@
   <PropertyRequired />
 {:else}
   <div class="space-y-4">
-    {#if formOpen}
-      <Card title={editingServiceId === null ? "Add service" : "Edit service"}>
-        <form
-          class="space-y-3"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void saveService();
-          }}
-        >
-          <div class="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" required>
-              {#snippet children({ id, describedBy })}
-                <Input {id} {describedBy} bind:value={serviceForm.name} />
-              {/snippet}
-            </Field>
-            <Field label="Price (KES)" required>
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  bind:value={serviceForm.priceShillings}
-                />
-              {/snippet}
-            </Field>
-            <div class="sm:col-span-2">
-              <Field label="Description">
-                {#snippet children({ id, describedBy })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    bind:value={serviceForm.description}
-                  />
-                {/snippet}
-              </Field>
-            </div>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" bind:checked={serviceForm.isActive} />
-            Available for new bookings
-          </label>
-          <div class="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onclick={closeForm} disabled={saving}
-              >Cancel</Button
-            >
-            <Button type="submit" loading={saving} disabled={saving}>
-              {editingServiceId === null ? "Create service" : "Save changes"}
-            </Button>
-          </div>
-        </form>
-      </Card>
-    {/if}
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        placeholder="Search services…"
+        label="Search services"
+        class="sm:max-w-xs"
+      />
+      {#if q}
+        <p class="text-xs text-ink-muted">
+          {filteredServices.length} of {services.length} shown
+        </p>
+      {/if}
+    </div>
 
     {#if error}
       <div class="panel p-6 text-sm text-error">{error}</div>
@@ -253,6 +266,13 @@
           description="Add services guests can include in a booking."
         />
       </Card>
+    {:else if filteredServices.length === 0}
+      <div class="panel">
+        <Empty
+          title="No services match your search"
+          description="Try a different name or clear the search."
+        />
+      </div>
     {:else}
       <Table
         label="Services"
@@ -263,7 +283,7 @@
           { key: "status", label: "Status" },
           { key: "actions", label: "Actions", align: "right" },
         ]}
-        rows={services}
+        rows={filteredServices}
       >
         {#snippet row(service)}
           <td class="px-4 py-3">
@@ -301,7 +321,7 @@
                 size="sm"
                 variant="ghost"
                 aria-label={`${service.isActive ? "Archive" : "Restore"} ${service.name}`}
-                onclick={() => archiveService(service)}
+                onclick={() => requestArchiveService(service)}
               >
                 {#if service.isActive}
                   <Trash2 class="size-3.5 text-error" />
@@ -316,3 +336,67 @@
     {/if}
   </div>
 {/if}
+
+<Modal
+  open={formOpen}
+  title={editingServiceId === null ? "Add service" : "Edit service"}
+  onclose={closeForm}
+  width="max-w-lg"
+>
+  <form
+    class="space-y-3"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveService();
+    }}
+  >
+    <div class="grid gap-3 sm:grid-cols-2">
+      <Field label="Name" required>
+        {#snippet children({ id, describedBy })}
+          <Input {id} {describedBy} bind:value={serviceForm.name} />
+        {/snippet}
+      </Field>
+      <Field label="Price (KES)" required>
+        {#snippet children({ id, describedBy })}
+          <Input
+            {id}
+            {describedBy}
+            type="number"
+            min="0"
+            step="0.01"
+            bind:value={serviceForm.priceShillings}
+          />
+        {/snippet}
+      </Field>
+      <div class="sm:col-span-2">
+        <Field label="Description">
+          {#snippet children({ id, describedBy })}
+            <Input {id} {describedBy} bind:value={serviceForm.description} />
+          {/snippet}
+        </Field>
+      </div>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-ink">
+      <input type="checkbox" bind:checked={serviceForm.isActive} />
+      Available for new bookings
+    </label>
+    <div class="flex justify-end gap-2 pt-2">
+      <Button variant="secondary" onclick={closeForm} disabled={saving}
+        >Cancel</Button
+      >
+      <Button type="submit" loading={saving} disabled={saving}>
+        {editingServiceId === null ? "Create service" : "Save changes"}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<ConfirmDialog
+  open={confirmArchive !== null}
+  title="Archive service"
+  description={`Archive “${confirmArchive?.name ?? ""}”? It will no longer be offered for new bookings, but existing bookings keep it.`}
+  confirmLabel="Archive service"
+  loading={archiveBusy}
+  onconfirm={() => void archiveService()}
+  oncancel={() => (confirmArchive = null)}
+/>

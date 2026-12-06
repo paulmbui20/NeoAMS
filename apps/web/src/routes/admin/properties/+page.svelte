@@ -11,15 +11,16 @@
   import PageHeader from "$lib/components/shell/PageHeader.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import Card from "$lib/components/ui/Card.svelte";
+  import ConfirmDialog from "$lib/components/ui/ConfirmDialog.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { createDraft } from "$lib/utils/draft";
-  import { Plus, Pencil, Search } from "lucide-svelte";
+  import { Plus, Pencil, Search, RefreshCw } from "lucide-svelte";
 
   type Property = {
     id: number;
@@ -129,6 +130,20 @@
   let ownerManagementBusy = $state(false);
   let ownerManagementError = $state<string | null>(null);
   let ownerRosterGeneration = 0;
+
+  let q = $state("");
+  let confirmRemoveOwner = $state<PropertyStaff | null>(null);
+
+  const filteredProperties = $derived.by(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return properties;
+    return properties.filter((property) =>
+      [property.name, property.slug, property.county, property.town]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    );
+  });
 
   async function load() {
     loading = true;
@@ -485,16 +500,21 @@
     }
   }
 
-  async function removeOwner(owner: PropertyStaff) {
+  function requestRemoveOwner(owner: PropertyStaff) {
     if (!ownerManagementProperty || propertyOwners.length <= 1) return;
-    if (!window.confirm(`Remove ${owner.name} as an owner of this property?`))
-      return;
+    confirmRemoveOwner = owner;
+  }
+
+  async function removeOwner() {
+    const owner = confirmRemoveOwner;
+    if (!ownerManagementProperty || owner === null) return;
     ownerManagementBusy = true;
     try {
       await api.delete(
         `/properties/${ownerManagementProperty.id}/staff/${owner.id}`,
       );
       toast.success("Owner removed");
+      confirmRemoveOwner = null;
       await loadPropertyRoster();
     } catch (err) {
       toast.error(
@@ -574,12 +594,21 @@
   description="Manage properties across the installation and assign property owners."
 >
   {#snippet actions()}
-    {#if !addingProperty}
+    <div class="flex items-center gap-2">
+      <Button
+        variant="secondary"
+        onclick={() => void load()}
+        disabled={loading}
+        title="Refresh properties"
+      >
+        <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
+        <span class="sr-only">Refresh</span>
+      </Button>
       <Button onclick={openCreateProperty}>
         <Plus class="size-4 mr-1.5" />
         Create Property
       </Button>
-    {/if}
+    </div>
   {/snippet}
 </PageHeader>
 
@@ -589,580 +618,594 @@
   </div>
 {:else}
   <div class="space-y-4">
-    {#if addingProperty}
-      <Card title={`Create Property — Step ${propertyStep} of 3`}>
-        {#if hasRestoredDraft}
-          <div
-            class="mb-4 flex items-center justify-between rounded-lg bg-surface-muted p-2.5 text-xs border border-line"
+    <div
+      class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <SearchField
+        bind:value={q}
+        placeholder="Search properties…"
+        label="Search properties"
+        class="sm:max-w-xs"
+      />
+      {#if q}
+        <p class="text-xs text-ink-muted">
+          {filteredProperties.length} of {properties.length} shown
+        </p>
+      {/if}
+    </div>
+
+    <Modal
+      open={addingProperty}
+      title={`Create Property — Step ${propertyStep} of 3`}
+      onclose={() => (addingProperty = false)}
+      width="max-w-2xl"
+    >
+      {#if hasRestoredDraft}
+        <div
+          class="mb-4 flex items-center justify-between rounded-lg bg-surface-muted p-2.5 text-xs border border-line"
+        >
+          <span class="text-ink-muted">
+            Unsaved progress was restored from your browser.
+          </span>
+          <button
+            type="button"
+            class="text-error font-medium hover:underline cursor-pointer"
+            onclick={discardPropertyDraft}
           >
-            <span class="text-ink-muted">
-              Unsaved progress was restored from your browser.
-            </span>
+            Discard draft
+          </button>
+        </div>
+      {/if}
+
+      {#if propertyStep === 1}
+        <div class="space-y-4">
+          <p class="text-xs text-ink-muted">
+            Step 1: Basic Property Information
+          </p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <Field label="Property Name" error={propertyErrors.name} required>
+              {#snippet children({ id, describedBy, invalid })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={propertyForm.name}
+                  placeholder="e.g. Serengeti Sunrise Lodge"
+                  error={invalid ? propertyErrors.name : null}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field
+              label="County / Region"
+              error={propertyErrors.county}
+              required
+            >
+              {#snippet children({ id, describedBy, invalid })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={propertyForm.county}
+                  placeholder="e.g. Nairobi"
+                  error={invalid ? propertyErrors.county : null}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field label="Town / City" error={propertyErrors.town} required>
+              {#snippet children({ id, describedBy, invalid })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={propertyForm.town}
+                  placeholder="e.g. Karen"
+                  error={invalid ? propertyErrors.town : null}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field label="Address">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={propertyForm.address}
+                  placeholder="Physical street address"
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field label="Check-in Time">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="time"
+                  bind:value={propertyForm.checkInTime}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field label="Check-out Time">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="time"
+                  bind:value={propertyForm.checkOutTime}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field
+              label="Deposit Required (%)"
+              error={propertyErrors.depositPercent}
+              hint="0 to 100 percent"
+            >
+              {#snippet children({ id, describedBy, invalid })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="number"
+                  min="0"
+                  max="100"
+                  bind:value={propertyForm.depositPercent}
+                  error={invalid ? propertyErrors.depositPercent : null}
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <Field label="Contact Phone">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="tel"
+                  bind:value={propertyForm.phone}
+                  placeholder="+254 700 000 000"
+                  oninput={savePropertyProgress}
+                />
+              {/snippet}
+            </Field>
+
+            <div class="sm:col-span-2">
+              <Field label="Contact Email">
+                {#snippet children({ id, describedBy })}
+                  <Input
+                    {id}
+                    {describedBy}
+                    type="email"
+                    bind:value={propertyForm.email}
+                    placeholder="contact@property.com"
+                    oninput={savePropertyProgress}
+                  />
+                {/snippet}
+              </Field>
+            </div>
+          </div>
+        </div>
+      {:else if propertyStep === 2}
+        <div class="space-y-4">
+          <div>
+            <p class="text-xs text-ink-muted">Step 2: Assign Property Owner</p>
+            <p class="mt-0.5 text-sm text-ink">
+              Choose whether to select an existing user or create a new user
+              account as the owner.
+            </p>
+          </div>
+
+          <div class="flex rounded-lg border border-line bg-surface-muted p-1">
             <button
               type="button"
-              class="text-error font-medium hover:underline cursor-pointer"
-              onclick={discardPropertyDraft}
+              class="flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer {propertyForm.ownerMode ===
+              'existing'
+                ? 'bg-surface text-ink shadow-xs'
+                : 'text-ink-muted hover:text-ink'}"
+              onclick={() => {
+                propertyForm.ownerMode = "existing";
+                savePropertyProgress();
+              }}
             >
-              Discard draft
+              Pick Existing User ({accounts.length})
+            </button>
+            <button
+              type="button"
+              class="flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer {propertyForm.ownerMode ===
+              'new'
+                ? 'bg-surface text-ink shadow-xs'
+                : 'text-ink-muted hover:text-ink'}"
+              onclick={() => {
+                propertyForm.ownerMode = "new";
+                savePropertyProgress();
+              }}
+            >
+              Create New User
             </button>
           </div>
-        {/if}
 
-        {#if propertyStep === 1}
-          <div class="space-y-4">
-            <p class="text-xs text-ink-muted">
-              Step 1: Basic Property Information
-            </p>
+          {#if propertyForm.ownerMode === "existing"}
+            <div class="space-y-3">
+              <div class="relative">
+                <Search
+                  class="absolute left-2.5 top-2.5 size-4 text-ink-muted"
+                />
+                <input
+                  type="text"
+                  class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
+                  placeholder="Filter users by name or email…"
+                  bind:value={ownerUserSearch}
+                  oninput={(event) =>
+                    queueOwnerAccountSearch(event.currentTarget.value)}
+                />
+              </div>
+
+              {#if propertyErrors.selectedUserId}
+                <p class="text-xs text-error">
+                  {propertyErrors.selectedUserId}
+                </p>
+              {/if}
+
+              <div
+                class="max-h-56 overflow-y-auto divide-y divide-line rounded-lg border border-line bg-surface"
+              >
+                {#if filteredAccountsForOwner.length === 0}
+                  <div class="p-4 text-center text-xs text-ink-muted">
+                    No matching users found.
+                  </div>
+                {:else}
+                  {#each filteredAccountsForOwner as user (user.id)}
+                    <label
+                      class="flex items-center gap-3 p-3 hover:bg-surface-muted cursor-pointer transition-colors"
+                    >
+                      <input
+                        type="radio"
+                        name="selectedOwner"
+                        value={user.id}
+                        checked={propertyForm.selectedUserId === user.id}
+                        onchange={() => {
+                          propertyForm.selectedUserId = user.id;
+                          savePropertyProgress();
+                        }}
+                        class="size-4 text-ink focus:ring-ink"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <p class="text-sm font-medium text-ink">
+                          {user.name}
+                        </p>
+                        <p class="text-xs text-ink-muted">{user.email}</p>
+                      </div>
+                      <Badge tone={user.role === "admin" ? "info" : "neutral"}>
+                        {user.role}
+                      </Badge>
+                    </label>
+                  {/each}
+                {/if}
+              </div>
+            </div>
+          {:else}
             <div class="grid gap-3 sm:grid-cols-2">
-              <Field label="Property Name" error={propertyErrors.name} required>
-                {#snippet children({ id, describedBy, invalid })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    bind:value={propertyForm.name}
-                    placeholder="e.g. Serengeti Sunrise Lodge"
-                    error={invalid ? propertyErrors.name : null}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field
-                label="County / Region"
-                error={propertyErrors.county}
-                required
-              >
-                {#snippet children({ id, describedBy, invalid })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    bind:value={propertyForm.county}
-                    placeholder="e.g. Nairobi"
-                    error={invalid ? propertyErrors.county : null}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field label="Town / City" error={propertyErrors.town} required>
-                {#snippet children({ id, describedBy, invalid })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    bind:value={propertyForm.town}
-                    placeholder="e.g. Karen"
-                    error={invalid ? propertyErrors.town : null}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field label="Address">
-                {#snippet children({ id, describedBy })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    bind:value={propertyForm.address}
-                    placeholder="Physical street address"
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field label="Check-in Time">
-                {#snippet children({ id, describedBy })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    type="time"
-                    bind:value={propertyForm.checkInTime}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field label="Check-out Time">
-                {#snippet children({ id, describedBy })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    type="time"
-                    bind:value={propertyForm.checkOutTime}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field
-                label="Deposit Required (%)"
-                error={propertyErrors.depositPercent}
-                hint="0 to 100 percent"
-              >
-                {#snippet children({ id, describedBy, invalid })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    type="number"
-                    min="0"
-                    max="100"
-                    bind:value={propertyForm.depositPercent}
-                    error={invalid ? propertyErrors.depositPercent : null}
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
-
-              <Field label="Contact Phone">
-                {#snippet children({ id, describedBy })}
-                  <Input
-                    {id}
-                    {describedBy}
-                    type="tel"
-                    bind:value={propertyForm.phone}
-                    placeholder="+254 700 000 000"
-                    oninput={savePropertyProgress}
-                  />
-                {/snippet}
-              </Field>
+              <div class="sm:col-span-2">
+                <Field
+                  label="Owner Name"
+                  error={propertyErrors.newOwnerName}
+                  required
+                >
+                  {#snippet children({ id, describedBy, invalid })}
+                    <Input
+                      {id}
+                      {describedBy}
+                      bind:value={propertyForm.newOwnerName}
+                      placeholder="e.g. Jane Doe"
+                      error={invalid ? propertyErrors.newOwnerName : null}
+                      oninput={savePropertyProgress}
+                    />
+                  {/snippet}
+                </Field>
+              </div>
 
               <div class="sm:col-span-2">
-                <Field label="Contact Email">
-                  {#snippet children({ id, describedBy })}
+                <Field
+                  label="Owner Email"
+                  error={propertyErrors.newOwnerEmail}
+                  required
+                >
+                  {#snippet children({ id, describedBy, invalid })}
                     <Input
                       {id}
                       {describedBy}
                       type="email"
-                      bind:value={propertyForm.email}
-                      placeholder="contact@property.com"
+                      bind:value={propertyForm.newOwnerEmail}
+                      placeholder="jane@example.com"
+                      error={invalid ? propertyErrors.newOwnerEmail : null}
+                      oninput={savePropertyProgress}
+                    />
+                  {/snippet}
+                </Field>
+              </div>
+
+              <div class="sm:col-span-2">
+                <Field
+                  label="Temporary Password"
+                  error={propertyErrors.newOwnerPassword}
+                  hint="At least 10 characters. User will be asked to change on first login."
+                  required
+                >
+                  {#snippet children({ id, describedBy, invalid })}
+                    <Input
+                      {id}
+                      {describedBy}
+                      type="password"
+                      bind:value={propertyForm.newOwnerPassword}
+                      error={invalid ? propertyErrors.newOwnerPassword : null}
                       oninput={savePropertyProgress}
                     />
                   {/snippet}
                 </Field>
               </div>
             </div>
-          </div>
-        {:else if propertyStep === 2}
-          <div class="space-y-4">
-            <div>
-              <p class="text-xs text-ink-muted">
-                Step 2: Assign Property Owner
-              </p>
-              <p class="mt-0.5 text-sm text-ink">
-                Choose whether to select an existing user or create a new user
-                account as the owner.
-              </p>
+          {/if}
+        </div>
+      {:else if propertyStep === 3}
+        <div class="space-y-4">
+          <p class="text-xs text-ink-muted">Step 3: Review and Confirm</p>
+
+          <div
+            class="rounded-lg border border-line bg-surface-muted p-4 space-y-3"
+          >
+            <h4 class="font-semibold text-sm text-ink">
+              {propertyForm.name}
+            </h4>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span class="text-ink-muted">Location:</span>
+                <span class="font-medium text-ink ml-1">
+                  {propertyForm.town}, {propertyForm.county}
+                </span>
+              </div>
+              <div>
+                <span class="text-ink-muted">Deposit:</span>
+                <span class="font-medium text-ink ml-1">
+                  {propertyForm.depositPercent}%
+                </span>
+              </div>
+              <div>
+                <span class="text-ink-muted">Check In / Out:</span>
+                <span class="font-medium text-ink ml-1">
+                  {propertyForm.checkInTime} / {propertyForm.checkOutTime}
+                </span>
+              </div>
+              {#if propertyForm.phone}
+                <div>
+                  <span class="text-ink-muted">Phone:</span>
+                  <span class="font-medium text-ink ml-1">
+                    {propertyForm.phone}
+                  </span>
+                </div>
+              {/if}
             </div>
 
-            <div
-              class="flex rounded-lg border border-line bg-surface-muted p-1"
-            >
-              <button
-                type="button"
-                class="flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer {propertyForm.ownerMode ===
-                'existing'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-ink-muted hover:text-ink'}"
-                onclick={() => {
-                  propertyForm.ownerMode = "existing";
-                  savePropertyProgress();
-                }}
-              >
-                Pick Existing User ({accounts.length})
-              </button>
-              <button
-                type="button"
-                class="flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer {propertyForm.ownerMode ===
-                'new'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-ink-muted hover:text-ink'}"
-                onclick={() => {
-                  propertyForm.ownerMode = "new";
-                  savePropertyProgress();
-                }}
-              >
-                Create New User
-              </button>
-            </div>
-
-            {#if propertyForm.ownerMode === "existing"}
-              <div class="space-y-3">
-                <div class="relative">
-                  <Search
-                    class="absolute left-2.5 top-2.5 size-4 text-ink-muted"
-                  />
-                  <input
-                    type="text"
-                    class="w-full rounded-md border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none"
-                    placeholder="Filter users by name or email…"
-                    bind:value={ownerUserSearch}
-                    oninput={(event) =>
-                      queueOwnerAccountSearch(event.currentTarget.value)}
-                  />
-                </div>
-
-                {#if propertyErrors.selectedUserId}
-                  <p class="text-xs text-error">
-                    {propertyErrors.selectedUserId}
-                  </p>
-                {/if}
-
-                <div
-                  class="max-h-56 overflow-y-auto divide-y divide-line rounded-lg border border-line bg-surface"
-                >
-                  {#if filteredAccountsForOwner.length === 0}
-                    <div class="p-4 text-center text-xs text-ink-muted">
-                      No matching users found.
-                    </div>
-                  {:else}
-                    {#each filteredAccountsForOwner as user (user.id)}
-                      <label
-                        class="flex items-center gap-3 p-3 hover:bg-surface-muted cursor-pointer transition-colors"
-                      >
-                        <input
-                          type="radio"
-                          name="selectedOwner"
-                          value={user.id}
-                          checked={propertyForm.selectedUserId === user.id}
-                          onchange={() => {
-                            propertyForm.selectedUserId = user.id;
-                            savePropertyProgress();
-                          }}
-                          class="size-4 text-ink focus:ring-ink"
-                        />
-                        <div class="min-w-0 flex-1">
-                          <p class="text-sm font-medium text-ink">
-                            {user.name}
-                          </p>
-                          <p class="text-xs text-ink-muted">{user.email}</p>
-                        </div>
-                        <Badge
-                          tone={user.role === "admin" ? "info" : "neutral"}
-                        >
-                          {user.role}
-                        </Badge>
-                      </label>
-                    {/each}
-                  {/if}
-                </div>
-              </div>
-            {:else}
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div class="sm:col-span-2">
-                  <Field
-                    label="Owner Name"
-                    error={propertyErrors.newOwnerName}
-                    required
-                  >
-                    {#snippet children({ id, describedBy, invalid })}
-                      <Input
-                        {id}
-                        {describedBy}
-                        bind:value={propertyForm.newOwnerName}
-                        placeholder="e.g. Jane Doe"
-                        error={invalid ? propertyErrors.newOwnerName : null}
-                        oninput={savePropertyProgress}
-                      />
-                    {/snippet}
-                  </Field>
-                </div>
-
-                <div class="sm:col-span-2">
-                  <Field
-                    label="Owner Email"
-                    error={propertyErrors.newOwnerEmail}
-                    required
-                  >
-                    {#snippet children({ id, describedBy, invalid })}
-                      <Input
-                        {id}
-                        {describedBy}
-                        type="email"
-                        bind:value={propertyForm.newOwnerEmail}
-                        placeholder="jane@example.com"
-                        error={invalid ? propertyErrors.newOwnerEmail : null}
-                        oninput={savePropertyProgress}
-                      />
-                    {/snippet}
-                  </Field>
-                </div>
-
-                <div class="sm:col-span-2">
-                  <Field
-                    label="Temporary Password"
-                    error={propertyErrors.newOwnerPassword}
-                    hint="At least 10 characters. User will be asked to change on first login."
-                    required
-                  >
-                    {#snippet children({ id, describedBy, invalid })}
-                      <Input
-                        {id}
-                        {describedBy}
-                        type="password"
-                        bind:value={propertyForm.newOwnerPassword}
-                        error={invalid ? propertyErrors.newOwnerPassword : null}
-                        oninput={savePropertyProgress}
-                      />
-                    {/snippet}
-                  </Field>
-                </div>
-              </div>
-            {/if}
-          </div>
-        {:else if propertyStep === 3}
-          <div class="space-y-4">
-            <p class="text-xs text-ink-muted">Step 3: Review and Confirm</p>
-
-            <div
-              class="rounded-lg border border-line bg-surface-muted p-4 space-y-3"
-            >
-              <h4 class="font-semibold text-sm text-ink">
-                {propertyForm.name}
-              </h4>
-              <div class="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span class="text-ink-muted">Location:</span>
-                  <span class="font-medium text-ink ml-1">
-                    {propertyForm.town}, {propertyForm.county}
-                  </span>
-                </div>
-                <div>
-                  <span class="text-ink-muted">Deposit:</span>
-                  <span class="font-medium text-ink ml-1">
-                    {propertyForm.depositPercent}%
-                  </span>
-                </div>
-                <div>
-                  <span class="text-ink-muted">Check In / Out:</span>
-                  <span class="font-medium text-ink ml-1">
-                    {propertyForm.checkInTime} / {propertyForm.checkOutTime}
-                  </span>
-                </div>
-                {#if propertyForm.phone}
-                  <div>
-                    <span class="text-ink-muted">Phone:</span>
-                    <span class="font-medium text-ink ml-1">
-                      {propertyForm.phone}
-                    </span>
-                  </div>
-                {/if}
-              </div>
-
-              <div class="border-t border-line pt-3 text-xs">
-                <span class="text-ink-muted block mb-1">Assigned Owner:</span>
-                {#if propertyForm.ownerMode === "existing"}
-                  {#if selectedOwnerAccount}
-                    <div class="flex items-center gap-2">
-                      <span class="font-semibold text-ink">
-                        {selectedOwnerAccount.name}
-                      </span>
-                      <span class="text-ink-muted">
-                        ({selectedOwnerAccount.email})
-                      </span>
-                      <Badge tone="info">Existing account</Badge>
-                    </div>
-                  {:else}
-                    <span class="text-error">No owner selected</span>
-                  {/if}
-                {:else}
+            <div class="border-t border-line pt-3 text-xs">
+              <span class="text-ink-muted block mb-1">Assigned Owner:</span>
+              {#if propertyForm.ownerMode === "existing"}
+                {#if selectedOwnerAccount}
                   <div class="flex items-center gap-2">
                     <span class="font-semibold text-ink">
-                      {propertyForm.newOwnerName}
+                      {selectedOwnerAccount.name}
                     </span>
                     <span class="text-ink-muted">
-                      ({propertyForm.newOwnerEmail})
+                      ({selectedOwnerAccount.email})
                     </span>
-                    <Badge tone="success">
-                      New user account will be created
-                    </Badge>
+                    <Badge tone="info">Existing account</Badge>
                   </div>
+                {:else}
+                  <span class="text-error">No owner selected</span>
                 {/if}
-              </div>
+              {:else}
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-ink">
+                    {propertyForm.newOwnerName}
+                  </span>
+                  <span class="text-ink-muted">
+                    ({propertyForm.newOwnerEmail})
+                  </span>
+                  <Badge tone="success">New user account will be created</Badge>
+                </div>
+              {/if}
             </div>
           </div>
+        </div>
+      {/if}
+
+      <div
+        class="mt-4 flex items-center justify-between pt-2 border-t border-line"
+      >
+        {#if propertyStep > 1}
+          <Button
+            variant="secondary"
+            onclick={prevPropertyStep}
+            disabled={propertyBusy}
+          >
+            Back
+          </Button>
+        {:else}
+          <div></div>
         {/if}
 
-        <div
-          class="mt-4 flex items-center justify-between pt-2 border-t border-line"
-        >
-          {#if propertyStep > 1}
-            <Button
-              variant="secondary"
-              onclick={prevPropertyStep}
-              disabled={propertyBusy}
-            >
-              Back
-            </Button>
-          {:else}
-            <div></div>
-          {/if}
-
-          <div class="flex gap-2">
-            <Button
-              variant="secondary"
-              onclick={() => (addingProperty = false)}
-              disabled={propertyBusy}
-            >
-              Cancel
-            </Button>
-            {#if propertyStep < 3}
-              <Button onclick={nextPropertyStep}>Next Step</Button>
-            {:else}
-              <Button
-                onclick={submitCreateProperty}
-                loading={propertyBusy}
-                disabled={propertyBusy}
-              >
-                Create Property
-              </Button>
-            {/if}
-          </div>
-        </div>
-      </Card>
-    {/if}
-
-    {#if editingProperty}
-      <Card title={`Edit Property — ${editingProperty.name}`}>
-        <form
-          class="grid gap-3 sm:grid-cols-2"
-          onsubmit={(e) => {
-            e.preventDefault();
-            void submitEditProperty();
-          }}
-        >
-          <Field label="Property Name" error={editPropertyErrors.name} required>
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={editPropertyForm.name}
-                error={invalid ? editPropertyErrors.name : null}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="County" error={editPropertyErrors.county} required>
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={editPropertyForm.county}
-                error={invalid ? editPropertyErrors.county : null}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Town" error={editPropertyErrors.town} required>
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                bind:value={editPropertyForm.town}
-                error={invalid ? editPropertyErrors.town : null}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Address">
-            {#snippet children({ id, describedBy })}
-              <Input {id} {describedBy} bind:value={editPropertyForm.address} />
-            {/snippet}
-          </Field>
-
-          <Field label="Check-in Time">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="time"
-                bind:value={editPropertyForm.checkInTime}
-              />
-            {/snippet}
-          </Field>
-
-          <Field label="Check-out Time">
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="time"
-                bind:value={editPropertyForm.checkOutTime}
-              />
-            {/snippet}
-          </Field>
-
-          <Field
-            label="Deposit Required (%)"
-            error={editPropertyErrors.depositPercent}
+        <div class="flex gap-2">
+          <Button
+            variant="secondary"
+            onclick={() => (addingProperty = false)}
+            disabled={propertyBusy}
           >
-            {#snippet children({ id, describedBy, invalid })}
-              <Input
-                {id}
-                {describedBy}
-                type="number"
-                min="0"
-                max="100"
-                bind:value={editPropertyForm.depositPercent}
-                error={invalid ? editPropertyErrors.depositPercent : null}
-              />
-            {/snippet}
-          </Field>
+            Cancel
+          </Button>
+          {#if propertyStep < 3}
+            <Button onclick={nextPropertyStep}>Next Step</Button>
+          {:else}
+            <Button
+              onclick={submitCreateProperty}
+              loading={propertyBusy}
+              disabled={propertyBusy}
+            >
+              Create Property
+            </Button>
+          {/if}
+        </div>
+      </div>
+    </Modal>
 
-          <Field label="Contact Phone">
+    <Modal
+      open={editingProperty !== null}
+      title={`Edit Property — ${editingProperty?.name ?? ""}`}
+      onclose={closeEditProperty}
+      width="max-w-2xl"
+    >
+      <form
+        class="grid gap-3 sm:grid-cols-2"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitEditProperty();
+        }}
+      >
+        <Field label="Property Name" error={editPropertyErrors.name} required>
+          {#snippet children({ id, describedBy, invalid })}
+            <Input
+              {id}
+              {describedBy}
+              bind:value={editPropertyForm.name}
+              error={invalid ? editPropertyErrors.name : null}
+            />
+          {/snippet}
+        </Field>
+
+        <Field label="County" error={editPropertyErrors.county} required>
+          {#snippet children({ id, describedBy, invalid })}
+            <Input
+              {id}
+              {describedBy}
+              bind:value={editPropertyForm.county}
+              error={invalid ? editPropertyErrors.county : null}
+            />
+          {/snippet}
+        </Field>
+
+        <Field label="Town" error={editPropertyErrors.town} required>
+          {#snippet children({ id, describedBy, invalid })}
+            <Input
+              {id}
+              {describedBy}
+              bind:value={editPropertyForm.town}
+              error={invalid ? editPropertyErrors.town : null}
+            />
+          {/snippet}
+        </Field>
+
+        <Field label="Address">
+          {#snippet children({ id, describedBy })}
+            <Input {id} {describedBy} bind:value={editPropertyForm.address} />
+          {/snippet}
+        </Field>
+
+        <Field label="Check-in Time">
+          {#snippet children({ id, describedBy })}
+            <Input
+              {id}
+              {describedBy}
+              type="time"
+              bind:value={editPropertyForm.checkInTime}
+            />
+          {/snippet}
+        </Field>
+
+        <Field label="Check-out Time">
+          {#snippet children({ id, describedBy })}
+            <Input
+              {id}
+              {describedBy}
+              type="time"
+              bind:value={editPropertyForm.checkOutTime}
+            />
+          {/snippet}
+        </Field>
+
+        <Field
+          label="Deposit Required (%)"
+          error={editPropertyErrors.depositPercent}
+        >
+          {#snippet children({ id, describedBy, invalid })}
+            <Input
+              {id}
+              {describedBy}
+              type="number"
+              min="0"
+              max="100"
+              bind:value={editPropertyForm.depositPercent}
+              error={invalid ? editPropertyErrors.depositPercent : null}
+            />
+          {/snippet}
+        </Field>
+
+        <Field label="Contact Phone">
+          {#snippet children({ id, describedBy })}
+            <Input
+              {id}
+              {describedBy}
+              type="tel"
+              bind:value={editPropertyForm.phone}
+            />
+          {/snippet}
+        </Field>
+
+        <div class="sm:col-span-2">
+          <Field label="Contact Email">
             {#snippet children({ id, describedBy })}
               <Input
                 {id}
                 {describedBy}
-                type="tel"
-                bind:value={editPropertyForm.phone}
+                type="email"
+                bind:value={editPropertyForm.email}
               />
             {/snippet}
           </Field>
+        </div>
 
-          <div class="sm:col-span-2">
-            <Field label="Contact Email">
-              {#snippet children({ id, describedBy })}
-                <Input
-                  {id}
-                  {describedBy}
-                  type="email"
-                  bind:value={editPropertyForm.email}
-                />
-              {/snippet}
-            </Field>
-          </div>
+        <div class="sm:col-span-2 flex items-center gap-2 pt-1">
+          <label
+            class="flex items-center gap-2 text-sm text-ink cursor-pointer"
+          >
+            <input
+              type="checkbox"
+              bind:checked={editPropertyForm.isActive}
+              class="size-4 rounded border-line text-ink focus:ring-ink"
+            />
+            <span>Property is active and accepting bookings</span>
+          </label>
+        </div>
 
-          <div class="sm:col-span-2 flex items-center gap-2 pt-1">
-            <label
-              class="flex items-center gap-2 text-sm text-ink cursor-pointer"
-            >
-              <input
-                type="checkbox"
-                bind:checked={editPropertyForm.isActive}
-                class="size-4 rounded border-line text-ink focus:ring-ink"
-              />
-              <span>Property is active and accepting bookings</span>
-            </label>
-          </div>
-
-          <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              onclick={closeEditProperty}
-              disabled={editPropertyBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              loading={editPropertyBusy}
-              disabled={editPropertyBusy}
-            >
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </Card>
-    {/if}
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+          <Button
+            variant="secondary"
+            onclick={closeEditProperty}
+            disabled={editPropertyBusy}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            loading={editPropertyBusy}
+            disabled={editPropertyBusy}
+          >
+            Save Changes
+          </Button>
+        </div>
+      </form>
+    </Modal>
 
     {#if loading && properties.length === 0}
       <div class="panel p-6 text-center text-sm text-ink-muted">
@@ -1173,6 +1216,13 @@
         <Empty
           title="No properties yet"
           description="Create the first property to begin setting up rooms and bookings."
+        />
+      </div>
+    {:else if filteredProperties.length === 0}
+      <div class="panel">
+        <Empty
+          title="No properties match your search"
+          description="Try a different name, town or county."
         />
       </div>
     {:else}
@@ -1187,7 +1237,7 @@
           { key: "status", label: "Status" },
           { key: "actions", label: "Actions", align: "right" },
         ]}
-        rows={properties}
+        rows={filteredProperties}
       >
         {#snippet row(property)}
           <td class="px-4 py-3">
@@ -1297,7 +1347,7 @@
               <Button
                 size="sm"
                 variant="secondary"
-                onclick={() => void removeOwner(owner)}
+                onclick={() => requestRemoveOwner(owner)}
                 disabled={ownerManagementBusy ||
                   propertyOwners.length <= 1 ||
                   owner.userId === session.user?.id}
@@ -1369,3 +1419,13 @@
     {/if}
   </div>
 </Modal>
+
+<ConfirmDialog
+  open={confirmRemoveOwner !== null}
+  title="Remove property owner"
+  description={`Remove ${confirmRemoveOwner?.name ?? "this owner"} from ${ownerManagementProperty?.name ?? "this property"}? They will lose owner access to it.`}
+  confirmLabel="Remove owner"
+  loading={ownerManagementBusy}
+  onconfirm={() => void removeOwner()}
+  oncancel={() => (confirmRemoveOwner = null)}
+/>

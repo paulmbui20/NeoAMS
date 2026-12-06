@@ -9,6 +9,7 @@
   import { session } from "$lib/api/session.svelte";
   import PageHeader from "$lib/components/shell/PageHeader.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -48,6 +49,16 @@
   let loading = $state(false);
   let assigningId = $state<number | null>(null);
   let error = $state<string | null>(null);
+  let q = $state("");
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function searchGuests() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      offset = 0;
+      void load();
+    }, 250);
+  }
 
   const propertyOptions = $derived(
     properties.map((property) => ({
@@ -62,7 +73,7 @@
     try {
       const [guestPage, propertyPage] = await Promise.all([
         api.get<Page<LegacyDeskGuest>>("/admin/legacy-desk-guests", {
-          query: { limit: LIMIT, offset },
+          query: { limit: LIMIT, offset, q: q.trim() || undefined },
         }),
         api.get<Page<Property>>("/admin/properties", {
           query: { limit: 100, offset: 0 },
@@ -143,6 +154,16 @@
   {/snippet}
 </PageHeader>
 
+<div class="mb-4">
+  <SearchField
+    bind:value={q}
+    oninput={searchGuests}
+    placeholder="Search by name, email or phone…"
+    label="Search legacy desk guests"
+    class="sm:max-w-xs"
+  />
+</div>
+
 {#if error}
   <div class="panel flex items-center justify-between gap-4 p-6">
     <p class="text-sm text-error">{error}</p>
@@ -157,8 +178,10 @@
 {:else if guests.length === 0}
   <div class="panel">
     <Empty
-      title="No unresolved legacy guests"
-      description="Every desk guest is assigned to a property."
+      title={q ? "No guests match your search" : "No unresolved legacy guests"}
+      description={q
+        ? "Try a different name, email or phone number."
+        : "Every desk guest is assigned to a property."}
     />
   </div>
 {:else}
