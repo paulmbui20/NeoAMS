@@ -489,7 +489,9 @@
 <Modal
   title="Add Staff Member"
   open={adding}
-  onclose={() => (adding = false)}
+  onclose={() => {
+    if (!busy) adding = false;
+  }}
   width="max-w-lg"
 >
   <form id="add-staff-form" class="space-y-4" onsubmit={add} novalidate>

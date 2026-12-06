@@ -50,14 +50,15 @@ BETTER_AUTH_SECRET=<output of: openssl rand -hex 32>
 # The address the system is reached at.
 PUBLIC_URL=https://lodge.example.com
 
-# The host name for the Traefik dashboard.
+# The base domain. The Traefik dashboard is served at traefik.lodge.example.com.
 DOMAIN=lodge.example.com
 
 # Where the certificate notices go.
 ACME_EMAIL=you@example.com
 
-# Basic-auth credentials for the Traefik dashboard.
-TRAEFIK_AUTH=<output of: htpasswd -nb admin '<password>'>
+# Basic-auth credentials for the Traefik dashboard. Keep the single quotes so
+# Compose preserves the `$` characters in the generated hash literally.
+TRAEFIK_AUTH='admin:$apr1$<generated-salt$hash>'
 ```
 
 `FRONTEND_URL` and `BETTER_AUTH_URL` are both set from `PUBLIC_URL` by the
@@ -221,6 +222,12 @@ docker compose up -d --build
 
 The schema is brought up to date on start. Take a backup first: a migration
 and a rollback are not the same thing.
+
+Keep Traefik at 3.7.3 or newer with the access-log query-parameter drop rule
+active (`--accesslog.fields.queryparameters.defaultmode=drop`, set in the
+shipped compose files). Without it, search terms — including account and guest
+contact details — can be written to the edge access-log volume. The API cannot
+sanitize logs written by an upstream proxy.
 
 ---
 
