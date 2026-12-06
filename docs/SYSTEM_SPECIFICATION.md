@@ -83,8 +83,11 @@ date, actor, and entity filters and a formatted detail view.
 
 ### 4.1 Properties and staff
 
-- Create and manage properties, contact details, location, check-in/out times,
-  and default deposit percentage.
+- Create and manage counties and towns (where each county has several towns and
+  each town belongs to one county, each with an auto-generated unique slug,
+  optional image, and description) by global administrators.
+- Create and manage properties, contact details, dependent county/town location
+  references, check-in/out times, and default deposit percentage.
 - Assign staff members to properties with one of the property roles above.
 - Properties contain rooms, room types, images, amenities, services, and
   property-specific payment instructions.
