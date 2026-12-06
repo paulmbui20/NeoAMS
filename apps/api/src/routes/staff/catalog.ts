@@ -76,8 +76,15 @@ export const staffCatalogRoutes =
         const { propertyId, id } = parse(IdParams, req.params);
         const result = catalog.deleteRoomType(propertyId, id);
         for (const imageUrl of result.imageUrls) {
-          if (!catalog.isImageReferenced(imageUrl)) {
-            await storage.delete(imageUrl.replace("/uploads/", ""));
+          const filename = imageUrl.replace("/uploads/", "");
+          const owners = catalog.cleanupUnusedImageUpload(propertyId, filename);
+          if (owners) {
+            try {
+              await storage.delete(filename);
+            } catch (error) {
+              catalog.restorePropertyUploads(filename, owners);
+              throw error;
+            }
           }
         }
         return { deleted: true, roomType: result.roomType };
@@ -155,7 +162,7 @@ export const staffCatalogRoutes =
       const { propertyId } = parse(PropertyParams, req.params);
       return {
         data: {
-          all: catalog.listAmenities(),
+          all: catalog.listAmenities(propertyId),
           selected: catalog.propertyAmenityIds(propertyId),
         },
       };
@@ -165,8 +172,9 @@ export const staffCatalogRoutes =
       "/amenities",
       { preHandler: can("property:manage") },
       async (req, reply) => {
+        const { propertyId } = parse(PropertyParams, req.params);
         const input = parse(CreateAmenity, req.body);
-        return reply.code(201).send(catalog.createAmenity(input));
+        return reply.code(201).send(catalog.createAmenity(propertyId, input));
       },
     );
 
@@ -174,9 +182,9 @@ export const staffCatalogRoutes =
       "/amenities/:id",
       { preHandler: can("property:manage") },
       async (req) => {
-        const { id } = parse(IdParams, req.params);
+        const { propertyId, id } = parse(IdParams, req.params);
         const patch = parse(UpdateAmenity, req.body);
-        return catalog.updateAmenity(id, patch);
+        return catalog.updateAmenity(propertyId, id, patch);
       },
     );
 
@@ -184,8 +192,8 @@ export const staffCatalogRoutes =
       "/amenities/:id",
       { preHandler: can("property:manage") },
       async (req) => {
-        const { id } = parse(IdParams, req.params);
-        return catalog.deleteAmenity(id);
+        const { propertyId, id } = parse(IdParams, req.params);
+        return catalog.deleteAmenity(propertyId, id);
       },
     );
 

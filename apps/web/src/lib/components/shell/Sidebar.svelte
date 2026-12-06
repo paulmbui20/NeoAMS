@@ -122,6 +122,7 @@
       children: [
         { href: "/admin/properties", label: "Properties" },
         { href: "/admin/accounts", label: "Accounts" },
+        { href: "/admin/legacy-desk-guests", label: "Legacy desk guests" },
       ],
     },
   ];

@@ -9,6 +9,7 @@ import {
   signIn,
   type TestCtx,
 } from "./helpers";
+import { createContainer } from "../src/container";
 import { detectImage } from "../src/core/uploads";
 
 /** A tiny but genuine PNG: the 8-byte signature plus an IHDR chunk. */
@@ -86,6 +87,9 @@ describe("uploads", () => {
   let ctx: TestCtx;
   let cookie: string;
   let propertyId: number;
+  let otherPropertyId: number;
+  let otherRoomTypeId: number;
+  let otherCookie: string;
   let roomTypeId: number;
 
   beforeAll(async () => {
@@ -93,13 +97,22 @@ describe("uploads", () => {
     const seeded = seedProperty(ctx, "Image Lodge");
     propertyId = seeded.property.id;
     roomTypeId = seeded.roomType.id;
+    const otherSeeded = seedProperty(ctx, "Other Image Lodge");
+    otherPropertyId = otherSeeded.property.id;
+    otherRoomTypeId = otherSeeded.roomType.id;
     const user = await createUser(ctx, {
       email: "uploader@example.com",
       password: "Test1234#!",
     });
+    const otherUser = await createUser(ctx, {
+      email: "other-uploader@example.com",
+      password: "Test1234#!",
+    });
     expect(user.id).toBeString();
     assignStaff(ctx, propertyId, user.id, "owner");
+    assignStaff(ctx, otherPropertyId, otherUser.id, "owner");
     cookie = await signIn(ctx, "uploader@example.com");
+    otherCookie = await signIn(ctx, "other-uploader@example.com");
   });
 
   afterAll(async () => {
@@ -110,11 +123,86 @@ describe("uploads", () => {
     const { payload, headers } = multipart(PNG_BYTES, "a.png", "image/png");
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers,
       payload,
     });
     expect(res.statusCode).toBe(401);
+  });
+
+  it("isolates upload ownership while keeping image URLs public", async () => {
+    const { payload, headers } = multipart(PNG_BYTES, "other.png", "image/png");
+    const uploaded = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${otherPropertyId}/uploads`,
+      headers: { ...headers, cookie: otherCookie },
+      payload,
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const { filename, url } = uploaded.json();
+
+    const unownedCrossPropertyDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(unownedCrossPropertyDelete.statusCode).toBe(404);
+
+    const publicImage = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1${url}`,
+    });
+    expect(publicImage.statusCode).toBe(200);
+
+    const crossPropertyAttach = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: url },
+    });
+    expect(crossPropertyAttach.statusCode).toBe(404);
+
+    const crossPropertyRoomAttach = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/room-types/${roomTypeId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: url },
+    });
+    expect(crossPropertyRoomAttach.statusCode).toBe(404);
+
+    const otherPropertyOwnAttach = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${otherPropertyId}/room-types/${otherRoomTypeId}/images`,
+      headers: { cookie: otherCookie, "content-type": "application/json" },
+      payload: { imageUrl: url },
+    });
+    expect(otherPropertyOwnAttach.statusCode).toBe(201);
+
+    const crossPropertyDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${otherPropertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(crossPropertyDelete.statusCode).toBe(403);
+
+    const deletedByOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${otherPropertyId}/uploads/${filename}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(deletedByOwner.statusCode).toBe(409);
+
+    const detached = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${otherPropertyId}/room-types/${otherRoomTypeId}/images/${otherPropertyOwnAttach.json().id}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(detached.statusCode).toBe(200);
+    const cleanedUp = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/uploads/${filename}`,
+    });
+    expect(cleanedUp.statusCode).toBe(404);
   });
 
   it("stores a PNG under a random name", async () => {
@@ -125,7 +213,7 @@ describe("uploads", () => {
     );
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -138,7 +226,7 @@ describe("uploads", () => {
     expect(body.url).toBe(`/uploads/${body.filename}`);
     const cleanup = await ctx.app.inject({
       method: "DELETE",
-      url: `/api/v1/uploads/${body.filename}`,
+      url: `/api/v1/properties/${propertyId}/uploads/${body.filename}`,
       headers: { cookie },
     });
     expect(cleanup.statusCode).toBe(204);
@@ -152,12 +240,13 @@ describe("uploads", () => {
     );
     const uploaded = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
     expect(uploaded.statusCode).toBe(201);
     const { filename, url } = uploaded.json();
+    ctx.services.catalog.recordPropertyUpload(otherPropertyId, filename);
 
     const propertyImage = await ctx.app.inject({
       method: "POST",
@@ -177,7 +266,7 @@ describe("uploads", () => {
 
     const inUse = await ctx.app.inject({
       method: "DELETE",
-      url: `/api/v1/uploads/${filename}`,
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
       headers: { cookie },
     });
     expect(inUse.statusCode).toBe(409);
@@ -221,14 +310,421 @@ describe("uploads", () => {
       method: "GET",
       url: `/api/v1/uploads/${filename}`,
     });
+    expect(removed.statusCode).toBe(200);
+    expect(
+      ctx.services.catalog.ownsPropertyUpload(otherPropertyId, filename),
+    ).toBe(true);
+
+    const deletedByOtherOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${otherPropertyId}/uploads/${filename}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(deletedByOtherOwner.statusCode).toBe(204);
+    const deletedAfterFinalOwner = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/uploads/${filename}`,
+    });
+    expect(deletedAfterFinalOwner.statusCode).toBe(404);
+  });
+
+  it("does not write image bytes if ownership reservation fails", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "reservation.png",
+      "image/png",
+    );
+    const catalog = ctx.services.catalog;
+    const storage = ctx.container.storage;
+    const originalRecord = catalog.recordPropertyUpload;
+    const originalSave = storage.save;
+    let saveAttempted = false;
+    catalog.recordPropertyUpload = () => {
+      throw new Error("database unavailable");
+    };
+    storage.save = async () => {
+      saveAttempted = true;
+      throw new Error("unexpected storage write");
+    };
+    try {
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(response.statusCode).toBe(500);
+    } finally {
+      catalog.recordPropertyUpload = originalRecord;
+      storage.save = originalSave;
+    }
+    expect(saveAttempted).toBe(false);
+  });
+
+  it("lists a pending upload for recovery after write and unlink failures", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "pending.png",
+      "image/png",
+    );
+    const storage = ctx.container.storage;
+    const originalSave = storage.save.bind(storage);
+    const originalDelete = storage.delete;
+    let filename = "";
+    storage.save = async (buffer, image, requestedFilename) => {
+      filename = requestedFilename;
+      await originalSave(buffer, image, requestedFilename);
+      throw new Error("storage write failed after writing");
+    };
+    storage.delete = async () => {
+      throw new Error("storage cleanup unavailable");
+    };
+    try {
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(response.statusCode).toBe(500);
+    } finally {
+      storage.save = originalSave;
+      storage.delete = originalDelete;
+    }
+
+    const listed = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(
+      listed
+        .json()
+        .data.find(
+          (upload: { filename: string }) => upload.filename === filename,
+        )?.isReady,
+    ).toBe(false);
+    const pendingPropertyAttachment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: `/uploads/${filename}` },
+    });
+    expect(pendingPropertyAttachment.statusCode).toBe(404);
+    const pendingRoomTypeAttachment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/room-types/${roomTypeId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: `/uploads/${filename}` },
+    });
+    expect(pendingRoomTypeAttachment.statusCode).toBe(404);
+
+    const retriedDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(retriedDelete.statusCode).toBe(204);
+  });
+
+  it("blocks live-write deletion and recovers interrupted uploads on restart", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "active.png",
+      "image/png",
+    );
+    const storage = ctx.container.storage;
+    const originalSave = storage.save.bind(storage);
+    let startStorageWrite!: () => void;
+    const storageWriteStarted = new Promise<void>((resolve) => {
+      startStorageWrite = resolve;
+    });
+    let finishStorageWrite!: () => void;
+    const storageWriteGate = new Promise<void>((resolve) => {
+      finishStorageWrite = resolve;
+    });
+    let filename = "";
+    storage.save = async (buffer, image, requestedFilename) => {
+      filename = requestedFilename;
+      startStorageWrite();
+      await storageWriteGate;
+      return originalSave(buffer, image, requestedFilename);
+    };
+
+    const uploadRequest = ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { ...headers, cookie },
+      payload,
+    });
+    try {
+      await storageWriteStarted;
+      const duringWrite = await ctx.app.inject({
+        method: "GET",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { cookie },
+      });
+      const upload = duringWrite
+        .json()
+        .data.find((item: { filename: string }) => item.filename === filename);
+      expect(upload.isUploading).toBe(true);
+
+      const prematureDelete = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+        headers: { cookie },
+      });
+      expect(prematureDelete.statusCode).toBe(409);
+      expect(prematureDelete.json().error.code).toBe("UPLOAD_IN_PROGRESS");
+
+      finishStorageWrite();
+      const completed = await uploadRequest;
+      expect(completed.statusCode).toBe(201);
+    } finally {
+      finishStorageWrite();
+      storage.save = originalSave;
+    }
+
+    const cleanup = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(cleanup.statusCode).toBe(204);
+
+    const interruptedFilename = "00000000-0000-0000-0000-000000000001.png";
+    ctx.services.catalog.recordPropertyUpload(
+      propertyId,
+      interruptedFilename,
+      false,
+      true,
+    );
+    expect(
+      ctx.services.catalog.isPropertyUploadInProgress(
+        propertyId,
+        interruptedFilename,
+      ),
+    ).toBe(true);
+    createContainer(ctx.env, ctx.db);
+    expect(
+      ctx.services.catalog.isPropertyUploadInProgress(
+        propertyId,
+        interruptedFilename,
+      ),
+    ).toBe(false);
+    const recoverInterrupted = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${interruptedFilename}`,
+      headers: { cookie },
+    });
+    expect(recoverInterrupted.statusCode).toBe(204);
+  });
+
+  it("preserves upload ownership when storage deletion fails", async () => {
+    const { payload, headers } = multipart(PNG_BYTES, "retry.png", "image/png");
+    const uploaded = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { ...headers, cookie },
+      payload,
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const { filename } = uploaded.json();
+
+    const storage = ctx.container.storage;
+    const originalDelete = storage.delete;
+    storage.delete = async () => {
+      throw new Error("storage unavailable");
+    };
+    try {
+      const failedDelete = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+        headers: { cookie },
+      });
+      expect(failedDelete.statusCode).toBe(500);
+      expect(
+        ctx.services.catalog.ownsPropertyUpload(propertyId, filename),
+      ).toBe(true);
+    } finally {
+      storage.delete = originalDelete;
+    }
+
+    const retriedDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(retriedDelete.statusCode).toBe(204);
+    const deletedImage = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/uploads/${filename}`,
+    });
+    expect(deletedImage.statusCode).toBe(404);
+  });
+
+  it("keeps a shared file until its last property's ownership is removed", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "shared-owner.png",
+      "image/png",
+    );
+    const uploaded = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { ...headers, cookie },
+      payload,
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const { filename } = uploaded.json();
+    ctx.services.catalog.recordPropertyUpload(otherPropertyId, filename);
+
+    const removeFirstOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(removeFirstOwner.statusCode).toBe(204);
+    expect(ctx.services.catalog.ownsPropertyUpload(propertyId, filename)).toBe(
+      false,
+    );
+    expect(
+      ctx.services.catalog.ownsPropertyUpload(otherPropertyId, filename),
+    ).toBe(true);
+    const stillStored = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/uploads/${filename}`,
+    });
+    expect(stillStored.statusCode).toBe(200);
+
+    const removeLastOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${otherPropertyId}/uploads/${filename}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(removeLastOwner.statusCode).toBe(204);
+    const removed = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/uploads/${filename}`,
+    });
     expect(removed.statusCode).toBe(404);
+  });
+
+  it("preserves upload ownership when unused-image cleanup fails", async () => {
+    const { payload, headers } = multipart(
+      PNG_BYTES,
+      "cleanup.png",
+      "image/png",
+    );
+    const uploaded = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/uploads`,
+      headers: { ...headers, cookie },
+      payload,
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const { filename, url } = uploaded.json();
+    const attached = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/images`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { imageUrl: url },
+    });
+    expect(attached.statusCode).toBe(201);
+
+    const storage = ctx.container.storage;
+    const originalDelete = storage.delete;
+    storage.delete = async () => {
+      throw new Error("storage unavailable");
+    };
+    try {
+      const failedCleanup = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/images/${attached.json().id}`,
+        headers: { cookie },
+      });
+      expect(failedCleanup.statusCode).toBe(500);
+      expect(
+        ctx.services.catalog.ownsPropertyUpload(propertyId, filename),
+      ).toBe(true);
+    } finally {
+      storage.delete = originalDelete;
+    }
+
+    const retriedDelete = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
+      headers: { cookie },
+    });
+    expect(retriedDelete.statusCode).toBe(204);
+  });
+
+  it("preserves room-type upload ownership when image cleanup fails", async () => {
+    const newRoomType = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/room-types`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Disposable Room Type", pricePerNightCents: 10000 },
+    });
+    expect(newRoomType.statusCode).toBe(201);
+    const roomTypeToDelete = newRoomType.json();
+
+    const uploads: Array<{ filename: string }> = [];
+    for (const name of ["room-one.png", "room-two.png"]) {
+      const { payload, headers } = multipart(PNG_BYTES, name, "image/png");
+      const uploaded = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/uploads`,
+        headers: { ...headers, cookie },
+        payload,
+      });
+      expect(uploaded.statusCode).toBe(201);
+      const { filename, url } = uploaded.json();
+      const attached = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/properties/${propertyId}/room-types/${roomTypeToDelete.id}/images`,
+        headers: { cookie, "content-type": "application/json" },
+        payload: { imageUrl: url },
+      });
+      expect(attached.statusCode).toBe(201);
+      uploads.push({ filename });
+    }
+
+    const storage = ctx.container.storage;
+    const originalDelete = storage.delete;
+    storage.delete = async () => {
+      throw new Error("storage unavailable");
+    };
+    try {
+      const failedDeletion = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/room-types/${roomTypeToDelete.id}`,
+        headers: { cookie },
+      });
+      expect(failedDeletion.statusCode).toBe(500);
+    } finally {
+      storage.delete = originalDelete;
+    }
+
+    for (const upload of uploads) {
+      expect(
+        ctx.services.catalog.ownsPropertyUpload(propertyId, upload.filename),
+      ).toBe(true);
+      const retriedDelete = await ctx.app.inject({
+        method: "DELETE",
+        url: `/api/v1/properties/${propertyId}/uploads/${upload.filename}`,
+        headers: { cookie },
+      });
+      expect(retriedDelete.statusCode).toBe(204);
+    }
   });
 
   it("serves the stored image with the right type", async () => {
     const { payload, headers } = multipart(PNG_BYTES, "x.png", "image/png");
     const uploaded = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -243,7 +739,7 @@ describe("uploads", () => {
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
     const cleanup = await ctx.app.inject({
       method: "DELETE",
-      url: `/api/v1/uploads/${filename}`,
+      url: `/api/v1/properties/${propertyId}/uploads/${filename}`,
       headers: { cookie },
     });
     expect(cleanup.statusCode).toBe(204);
@@ -257,7 +753,7 @@ describe("uploads", () => {
     );
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -269,7 +765,7 @@ describe("uploads", () => {
     const { payload, headers } = multipart(PDF_BYTES, "photo.png", "image/png");
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -280,7 +776,7 @@ describe("uploads", () => {
     const jpeg = multipart(JPEG_BYTES, "a.jpg", "image/jpeg");
     const jpegRes = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...jpeg.headers, cookie },
       payload: jpeg.payload,
     });
@@ -288,7 +784,7 @@ describe("uploads", () => {
     expect(jpegRes.json().mimeType).toBe("image/jpeg");
     const deleteJpeg = await ctx.app.inject({
       method: "DELETE",
-      url: `/api/v1/uploads/${jpegRes.json().filename}`,
+      url: `/api/v1/properties/${propertyId}/uploads/${jpegRes.json().filename}`,
       headers: { cookie },
     });
     expect(deleteJpeg.statusCode).toBe(204);
@@ -296,7 +792,7 @@ describe("uploads", () => {
     const webp = multipart(WEBP_BYTES, "a.webp", "image/webp");
     const webpRes = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...webp.headers, cookie },
       payload: webp.payload,
     });
@@ -304,7 +800,7 @@ describe("uploads", () => {
     expect(webpRes.json().mimeType).toBe("image/webp");
     const deleteWebp = await ctx.app.inject({
       method: "DELETE",
-      url: `/api/v1/uploads/${webpRes.json().filename}`,
+      url: `/api/v1/properties/${propertyId}/uploads/${webpRes.json().filename}`,
       headers: { cookie },
     });
     expect(deleteWebp.statusCode).toBe(204);
@@ -318,7 +814,7 @@ describe("uploads", () => {
     );
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -332,7 +828,7 @@ describe("uploads", () => {
     const { payload, headers } = multipart(big, "big.png", "image/png");
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });
@@ -348,7 +844,7 @@ describe("uploads", () => {
     );
     const res = await ctx.app.inject({
       method: "POST",
-      url: "/api/v1/uploads",
+      url: `/api/v1/properties/${propertyId}/uploads`,
       headers: { ...headers, cookie },
       payload,
     });

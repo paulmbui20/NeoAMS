@@ -88,21 +88,33 @@ export const createPropertyService = ({
           tempPassword: string;
           role: PropertyRole;
         },
+    actor: { id: string; role: string; isGlobalAdmin: boolean },
   ) => {
     get(propertyId);
 
-    const userId =
-      "userId" in input
-        ? input.userId
-        : (
-            await users.create({
-              name: input.name,
-              email: input.email,
-              role: "user",
-              tempPassword: input.tempPassword,
-              mustChangePassword: true,
-            })
-          ).id;
+    if (input.role === "owner" && !actor.isGlobalAdmin) {
+      throw new ForbiddenError(
+        "OWNER_ADMIN_ONLY",
+        "Only an administrator can add an owner",
+      );
+    }
+
+    let userId: string;
+    if ("userId" in input) {
+      const target = users.findById(input.userId);
+      if (!target) throw new NotFoundError("User");
+      userId = target.id;
+    } else {
+      userId = (
+        await users.create({
+          name: input.name,
+          email: input.email,
+          role: "user",
+          tempPassword: input.tempPassword,
+          mustChangePassword: true,
+        })
+      ).id;
+    }
 
     const existing = db
       .select()

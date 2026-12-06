@@ -21,7 +21,7 @@ import {
   YmdDate,
 } from "./common";
 
-/** "14:00" — the property's local wall-clock time, Africa/Nairobi. */
+/** "19:00" — the property's local wall-clock time, Africa/Nairobi. */
 export const TimeOfDay = s.refine(
   s.pattern(s.string(), /^([01]\d|2[0-3]):[0-5]\d$/),
   "HH:mm time",

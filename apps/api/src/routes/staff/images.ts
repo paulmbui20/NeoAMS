@@ -1,6 +1,6 @@
 // src/routes/staff/images.ts  (prefix /api/v1/properties/:propertyId)
 // Property and room-type image records. The bytes are uploaded separately to
-// /api/v1/uploads; these routes only manage the references.
+// the property-scoped /api/v1/properties/:propertyId/uploads route.
 import type { FastifyPluginAsync } from "fastify";
 import * as s from "superstruct";
 import { parse } from "@neoams/shared";
@@ -8,7 +8,7 @@ import { IdParams, ImageParams, PropertyParams } from "@neoams/shared";
 import type { RouteDeps } from "../../http/types";
 
 const NewImage = s.object({
-  imageUrl: s.pattern(s.string(), /^\/uploads\/[a-zA-Z0-9._-]+$/),
+  imageUrl: s.pattern(s.string(), /^\/uploads\/[a-f0-9-]+\.(?:jpg|png|webp)$/),
   altText: s.optional(s.string()),
   isPrimary: s.optional(s.boolean()),
 });
@@ -59,9 +59,15 @@ export const staffImageRoutes =
       async (req) => {
         const { propertyId, id } = parse(IdParams, req.params);
         const result = catalog.deletePropertyImage(propertyId, id);
-        if (!catalog.isImageReferenced(result.imageUrl)) {
-          const filename = result.imageUrl.replace("/uploads/", "");
-          await storage.delete(filename);
+        const filename = result.imageUrl.replace("/uploads/", "");
+        const owners = catalog.cleanupUnusedImageUpload(propertyId, filename);
+        if (owners) {
+          try {
+            await storage.delete(filename);
+          } catch (error) {
+            catalog.restorePropertyUploads(filename, owners);
+            throw error;
+          }
         }
         return result;
       },
@@ -86,7 +92,9 @@ export const staffImageRoutes =
         const { propertyId, id } = parse(IdParams, req.params);
         catalog.getRoomType(propertyId, id);
         const input = parse(NewImage, req.body);
-        return reply.code(201).send(catalog.addRoomTypeImage(id, input));
+        return reply
+          .code(201)
+          .send(catalog.addRoomTypeImage(propertyId, id, input));
       },
     );
 
@@ -108,9 +116,15 @@ export const staffImageRoutes =
         const { propertyId, id, imageId } = parse(ImageParams, req.params);
         catalog.getRoomType(propertyId, id);
         const result = catalog.deleteRoomTypeImage(id, imageId);
-        if (!catalog.isImageReferenced(result.imageUrl)) {
-          const filename = result.imageUrl.replace("/uploads/", "");
-          await storage.delete(filename);
+        const filename = result.imageUrl.replace("/uploads/", "");
+        const owners = catalog.cleanupUnusedImageUpload(propertyId, filename);
+        if (owners) {
+          try {
+            await storage.delete(filename);
+          } catch (error) {
+            catalog.restorePropertyUploads(filename, owners);
+            throw error;
+          }
         }
         return result;
       },

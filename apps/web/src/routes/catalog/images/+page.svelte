@@ -168,18 +168,21 @@
       toast.error("Choose an image file to upload.");
       return;
     }
+    const propertyId = workspace.currentId;
+    if (propertyId === null) {
+      toast.error("Select a property first.");
+      return;
+    }
     const formData = new FormData();
     formData.append("file", imageFile);
     saving = true;
     let uploaded: { filename: string; url: string } | null = null;
     try {
       uploaded = await api.post<{ filename: string; url: string }>(
-        "/uploads",
+        `/properties/${propertyId}/uploads`,
         formData,
       );
       try {
-        const propertyId = workspace.currentId;
-        if (propertyId === null) throw new Error("Select a property first.");
         const endpoint =
           imageTarget.kind === "property"
             ? `/properties/${propertyId}/images`
@@ -191,7 +194,9 @@
         });
       } catch (associationError) {
         try {
-          await api.delete(`/uploads/${encodeURIComponent(uploaded.filename)}`);
+          await api.delete(
+            `/properties/${propertyId}/uploads/${encodeURIComponent(uploaded.filename)}`,
+          );
         } catch (cleanupError) {
           const associationMessage =
             associationError instanceof ApiError

@@ -44,7 +44,11 @@ export const staffPropertyRoutes =
       async (req, reply) => {
         const { propertyId } = parse(PropertyParams, req.params);
         const input = parse(AddStaff, req.body);
-        const row = await property.addStaff(propertyId, input);
+        const row = await property.addStaff(propertyId, input, {
+          id: req.user.id,
+          role: req.user.role,
+          isGlobalAdmin: req.user.role === "admin",
+        });
         return reply.code(201).send(row);
       },
     );

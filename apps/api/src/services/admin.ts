@@ -1,7 +1,7 @@
 // src/services/admin.ts
 // Global administration: properties and user accounts.
 // The god account (global admin) is the only role that reaches these.
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
 import {
   ConflictError,
   ForbiddenError,
@@ -9,7 +9,13 @@ import {
   NotFoundError,
 } from "../core/errors";
 import type { Db } from "../db";
-import { properties, propertyStaff } from "../db/schema";
+import {
+  additionalGuests,
+  bookings,
+  guests,
+  properties,
+  propertyStaff,
+} from "../db/schema";
 import type { UserRole } from "@neoams/shared";
 import type { UsersService } from "./users";
 
@@ -117,7 +123,7 @@ export const createAdminService = ({
           address: input.address ?? null,
           phone: input.phone ?? null,
           email: input.email ?? null,
-          checkInTime: input.checkInTime ?? "14:00",
+          checkInTime: input.checkInTime ?? "19:00",
           checkOutTime: input.checkOutTime ?? "10:00",
           depositPercent: input.depositPercent ?? 30,
         })
@@ -140,6 +146,128 @@ export const createAdminService = ({
     db.update(properties).set(patch).where(eq(properties.id, id)).run();
     return getProperty(id);
   };
+
+  const listLegacyDeskGuests = (query: { limit: number; offset: number }) => {
+    const where = and(
+      isNull(guests.propertyId),
+      isNull(guests.userId),
+      notExists(
+        db
+          .select({ id: bookings.id })
+          .from(bookings)
+          .where(eq(bookings.guestId, guests.id)),
+      ),
+      notExists(
+        db
+          .select({ id: additionalGuests.id })
+          .from(additionalGuests)
+          .where(eq(additionalGuests.guestId, guests.id)),
+      ),
+    );
+    const rows = db
+      .select({
+        id: guests.id,
+        firstName: guests.firstName,
+        middleName: guests.middleName,
+        lastName: guests.lastName,
+        email: guests.email,
+        phone: guests.phone,
+        idType: guests.idType,
+        idNumber: guests.idNumber,
+        createdAt: guests.createdAt,
+      })
+      .from(guests)
+      .where(where)
+      .orderBy(guests.id)
+      .limit(query.limit)
+      .offset(query.offset)
+      .all();
+    const total =
+      db
+        .select({ c: sql<number>`count(*)` })
+        .from(guests)
+        .where(where)
+        .get()?.c ?? 0;
+    return {
+      data: rows,
+      meta: { total, limit: query.limit, offset: query.offset },
+    };
+  };
+
+  const assignLegacyDeskGuest = (guestId: number, propertyId: number) =>
+    db.transaction(
+      (tx) => {
+        const property = tx
+          .select({ id: properties.id })
+          .from(properties)
+          .where(eq(properties.id, propertyId))
+          .get();
+        if (!property) throw new NotFoundError("Property");
+
+        const legacyGuest = tx
+          .select()
+          .from(guests)
+          .where(
+            and(
+              eq(guests.id, guestId),
+              isNull(guests.propertyId),
+              isNull(guests.userId),
+            ),
+          )
+          .get();
+        if (!legacyGuest) throw new NotFoundError("Legacy desk guest");
+
+        const hasBooking = tx
+          .select({ id: bookings.id })
+          .from(bookings)
+          .where(eq(bookings.guestId, guestId))
+          .get();
+        const isAdditionalGuest = tx
+          .select({ id: additionalGuests.id })
+          .from(additionalGuests)
+          .where(eq(additionalGuests.guestId, guestId))
+          .get();
+        if (hasBooking || isAdditionalGuest) {
+          throw new ConflictError(
+            "GUEST_HAS_BOOKING",
+            "A guest linked to a booking cannot be assigned through legacy recovery",
+          );
+        }
+
+        if (legacyGuest.idType && legacyGuest.idNumber) {
+          const duplicate = tx
+            .select({ id: guests.id })
+            .from(guests)
+            .where(
+              and(
+                eq(guests.propertyId, propertyId),
+                eq(guests.idType, legacyGuest.idType),
+                eq(guests.idNumber, legacyGuest.idNumber),
+              ),
+            )
+            .get();
+          if (duplicate) {
+            throw new ConflictError(
+              "GUEST_ALREADY_EXISTS",
+              "A guest with this identification document already exists at the property",
+            );
+          }
+        }
+
+        tx.update(guests)
+          .set({ propertyId })
+          .where(
+            and(
+              eq(guests.id, guestId),
+              isNull(guests.propertyId),
+              isNull(guests.userId),
+            ),
+          )
+          .run();
+        return { id: guestId, propertyId };
+      },
+      { behavior: "immediate" },
+    );
 
   /** A property with no owner would be unmanageable, so the last one is protected. */
   const countOwners = (propertyId: number) =>
@@ -262,6 +390,8 @@ export const createAdminService = ({
     getProperty,
     createProperty,
     updateProperty,
+    listLegacyDeskGuests,
+    assignLegacyDeskGuest,
     countOwners,
     assertNotLastOwner,
     assertMayManageUser,

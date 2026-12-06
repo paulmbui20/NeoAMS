@@ -52,15 +52,19 @@ export const staffFinanceRoutes =
     app.get(
       "/expense-categories",
       { preHandler: can("expense:manage") },
-      async () => ({ data: finance.listCategories() }),
+      async (req) => {
+        const { propertyId } = parse(PropertyParams, req.params);
+        return { data: finance.listCategories(propertyId) };
+      },
     );
 
     app.post(
       "/expense-categories",
       { preHandler: can("expense:manage") },
       async (req, reply) => {
+        const { propertyId } = parse(PropertyParams, req.params);
         const input = parse(CreateExpenseCategory, req.body);
-        return reply.code(201).send(finance.createCategory(input));
+        return reply.code(201).send(finance.createCategory(propertyId, input));
       },
     );
 
@@ -68,9 +72,9 @@ export const staffFinanceRoutes =
       "/expense-categories/:id",
       { preHandler: can("expense:manage") },
       async (req) => {
-        const { id } = parse(IdParams, req.params);
+        const { propertyId, id } = parse(IdParams, req.params);
         const patch = parse(UpdateExpenseCategory, req.body);
-        return finance.updateCategory(id, patch);
+        return finance.updateCategory(propertyId, id, patch);
       },
     );
 
@@ -78,8 +82,8 @@ export const staffFinanceRoutes =
       "/expense-categories/:id",
       { preHandler: can("expense:manage") },
       async (req) => {
-        const { id } = parse(IdParams, req.params);
-        return finance.deleteCategory(id);
+        const { propertyId, id } = parse(IdParams, req.params);
+        return finance.deleteCategory(propertyId, id);
       },
     );
 

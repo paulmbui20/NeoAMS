@@ -1,13 +1,22 @@
 // tests/admin.test.ts
 // The global administration area: properties and user accounts.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createTestCtx, createUser, signIn, type TestCtx } from "./helpers";
+import { eq } from "drizzle-orm";
+import {
+  assignStaff,
+  createTestCtx,
+  createUser,
+  seedProperty,
+  signIn,
+  type TestCtx,
+} from "./helpers";
 import { user } from "../src/db/schema/auth";
-import { propertyStaff } from "../src/db/schema";
+import { guests, propertyStaff } from "../src/db/schema";
 
 describe("admin area", () => {
   let ctx: TestCtx;
   let cookie: string;
+  let adminId: string;
 
   beforeAll(async () => {
     ctx = createTestCtx();
@@ -17,6 +26,7 @@ describe("admin area", () => {
       role: "admin",
     });
     expect(admin.role).toBe("admin");
+    adminId = admin.id;
     cookie = await signIn(ctx, "root@example.com");
   });
 
@@ -120,6 +130,84 @@ describe("admin area", () => {
     expect(body.meta.total).toBeGreaterThanOrEqual(2);
   });
 
+  it("lets only global admins assign unresolved legacy desk guests", async () => {
+    const property = seedProperty(ctx, "Legacy Guest Destination");
+    const guest = ctx.db
+      .insert(guests)
+      .values({
+        firstName: "Unassigned",
+        lastName: "Legacy",
+        phone: "+254700000077",
+      })
+      .returning()
+      .get();
+    const staffUser = await createUser(ctx, {
+      email: "legacy-staff@example.com",
+      password: "Test1234#!",
+    });
+    const staffCookie = await signIn(ctx, staffUser.email);
+
+    const forbidden = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie: staffCookie },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const listed = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().data.map((row: { id: number }) => row.id)).toContain(
+      guest.id,
+    );
+
+    const staffAssignment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/legacy-desk-guests/${guest.id}/assign`,
+      headers: { cookie: staffCookie, "content-type": "application/json" },
+      payload: { propertyId: property.property.id },
+    });
+    expect(staffAssignment.statusCode).toBe(403);
+    expect(
+      ctx.db
+        .select({ propertyId: guests.propertyId })
+        .from(guests)
+        .where(eq(guests.id, guest.id))
+        .get()?.propertyId,
+    ).toBeNull();
+
+    const assigned = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/legacy-desk-guests/${guest.id}/assign`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { propertyId: property.property.id },
+    });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json()).toEqual({
+      id: guest.id,
+      propertyId: property.property.id,
+    });
+    expect(
+      ctx.db
+        .select({ propertyId: guests.propertyId })
+        .from(guests)
+        .where(eq(guests.id, guest.id))
+        .get()?.propertyId,
+    ).toBe(property.property.id);
+
+    const noLongerUnassigned = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/legacy-desk-guests",
+      headers: { cookie },
+    });
+    expect(
+      noLongerUnassigned.json().data.map((row: { id: number }) => row.id),
+    ).not.toContain(guest.id);
+  });
+
   it("reads one property", async () => {
     const list = await ctx.app.inject({
       method: "GET",
@@ -173,6 +261,187 @@ describe("admin area", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("lets admins assign, promote, and remove owners without crossing properties or orphaning one", async () => {
+    const seeded = seedProperty(ctx, "Owner Management Lodge");
+    const otherProperty = seedProperty(ctx, "Other Owner Management Lodge");
+    const currentOwner = await createUser(ctx, {
+      email: "current-owner@example.com",
+    });
+    const manager = await createUser(ctx, {
+      email: "promoted-owner@example.com",
+    });
+    const sharedOwner = await createUser(ctx, {
+      email: "shared-property-owner@example.com",
+    });
+    const newOwner = await createUser(ctx, {
+      email: "new-property-owner@example.com",
+    });
+    assignStaff(ctx, seeded.property.id, currentOwner.id, "owner");
+    assignStaff(ctx, seeded.property.id, manager.id, "manager");
+    assignStaff(ctx, seeded.property.id, sharedOwner.id, "owner");
+    assignStaff(ctx, otherProperty.property.id, sharedOwner.id, "owner");
+
+    const propertyRoster = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${seeded.property.id}/staff`,
+      headers: { cookie },
+    });
+    expect(propertyRoster.statusCode).toBe(200);
+    expect(
+      propertyRoster
+        .json()
+        .data.map((member: { userId: string }) => member.userId)
+        .sort(),
+    ).toEqual([currentOwner.id, manager.id, sharedOwner.id].sort());
+
+    const otherRoster = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${otherProperty.property.id}/staff`,
+      headers: { cookie },
+    });
+    expect(otherRoster.statusCode).toBe(200);
+    expect(
+      otherRoster
+        .json()
+        .data.map((member: { userId: string }) => member.userId),
+    ).toEqual([sharedOwner.id]);
+
+    const addOwner = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${seeded.property.id}/staff`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { userId: newOwner.id, role: "owner" },
+    });
+    expect(addOwner.statusCode).toBe(201);
+    expect(addOwner.json().userId).toBe(newOwner.id);
+    expect(addOwner.json().role).toBe("owner");
+
+    const duplicateOwner = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${seeded.property.id}/staff`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { userId: newOwner.id, role: "owner" },
+    });
+    expect(duplicateOwner.statusCode).toBe(409);
+    expect(duplicateOwner.json().error.code).toBe("ALREADY_ON_ROSTER");
+
+    const managerRosterEntry = propertyRoster
+      .json()
+      .data.find((member: { userId: string }) => member.userId === manager.id)!;
+    const promote = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${managerRosterEntry.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { role: "owner" },
+    });
+    expect(promote.statusCode).toBe(200);
+    expect(promote.json().role).toBe("owner");
+
+    const currentOwnerRosterEntry = propertyRoster
+      .json()
+      .data.find(
+        (member: { userId: string }) => member.userId === currentOwner.id,
+      )!;
+    const removePreviousOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${currentOwnerRosterEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removePreviousOwner.statusCode).toBe(200);
+
+    const sharedOwnerEntry = propertyRoster
+      .json()
+      .data.find(
+        (member: { userId: string }) => member.userId === sharedOwner.id,
+      )!;
+    const removeSharedOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${sharedOwnerEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removeSharedOwner.statusCode).toBe(200);
+    const otherRosterAfterRemoval = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${otherProperty.property.id}/staff`,
+      headers: { cookie },
+    });
+    expect(otherRosterAfterRemoval.statusCode).toBe(200);
+    expect(
+      otherRosterAfterRemoval
+        .json()
+        .data.map((member: { userId: string }) => member.userId),
+    ).toEqual([sharedOwner.id]);
+
+    const removePromotedOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${managerRosterEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removePromotedOwner.statusCode).toBe(200);
+
+    const lastOwnerEntry = ctx.db
+      .select()
+      .from(propertyStaff)
+      .all()
+      .find(
+        (member) =>
+          member.propertyId === seeded.property.id &&
+          member.userId === newOwner.id,
+      )!;
+    const demoteLastOwner = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${lastOwnerEntry.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { role: "manager" },
+    });
+    expect(demoteLastOwner.statusCode).toBe(422);
+    expect(demoteLastOwner.json().error.code).toBe("LAST_OWNER");
+    expect(
+      ctx.db
+        .select()
+        .from(propertyStaff)
+        .all()
+        .find((member) => member.id === lastOwnerEntry.id)?.role,
+    ).toBe("owner");
+
+    const removeLastOwner = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${lastOwnerEntry.id}`,
+      headers: { cookie },
+    });
+    expect(removeLastOwner.statusCode).toBe(422);
+    expect(removeLastOwner.json().error.code).toBe("LAST_OWNER");
+  });
+
+  it("prevents an admin from changing their own property role", async () => {
+    const seeded = seedProperty(ctx, "Admin Owner Lodge");
+    assignStaff(ctx, seeded.property.id, adminId, "owner");
+    const adminRosterEntry = ctx.db
+      .select()
+      .from(propertyStaff)
+      .all()
+      .find(
+        (member) =>
+          member.propertyId === seeded.property.id && member.userId === adminId,
+      )!;
+
+    const res = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${adminRosterEntry.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { role: "manager" },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe("SELF_EDIT_FORBIDDEN");
+    expect(
+      ctx.db
+        .select()
+        .from(propertyStaff)
+        .all()
+        .find((member) => member.id === adminRosterEntry.id)?.role,
+    ).toBe("owner");
   });
 
   /* ----------------------------------------------------------------- users */

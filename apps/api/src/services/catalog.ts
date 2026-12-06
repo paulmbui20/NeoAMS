@@ -8,6 +8,8 @@ import {
   bookings,
   propertyAmenities,
   propertyImages,
+  propertyUploads,
+  properties,
   roomTypeAmenities,
   roomTypeImages,
   roomTypes,
@@ -134,12 +136,31 @@ export const createCatalogService = ({ db }: { db: Db }) => {
   };
 
   /** Replace the amenity set of a room type with exactly the ids given. */
+  const assertAmenitiesBelong = (propertyId: number, amenityIds: number[]) => {
+    const unique = [...new Set(amenityIds)];
+    if (unique.length === 0) return;
+    const found = db
+      .select({ id: amenities.id })
+      .from(amenities)
+      .where(
+        and(
+          eq(amenities.propertyId, propertyId),
+          inArray(amenities.id, unique),
+        ),
+      )
+      .all();
+    if (found.length !== unique.length) {
+      throw new NotFoundError("Amenity");
+    }
+  };
+
   const setRoomTypeAmenities = (
     propertyId: number,
     id: number,
     amenityIds: number[],
   ) => {
     getRoomType(propertyId, id);
+    assertAmenitiesBelong(propertyId, amenityIds);
     return db.transaction((tx) => {
       tx.delete(roomTypeAmenities)
         .where(eq(roomTypeAmenities.roomTypeId, id))
@@ -285,40 +306,66 @@ export const createCatalogService = ({ db }: { db: Db }) => {
 
   /* ------------------------------------------------------------ amenities */
 
-  const listAmenities = () =>
-    db.select().from(amenities).orderBy(amenities.name).all();
+  const listAmenities = (propertyId: number) =>
+    db
+      .select()
+      .from(amenities)
+      .where(eq(amenities.propertyId, propertyId))
+      .orderBy(amenities.name)
+      .all();
 
-  const createAmenity = (input: { name: string; icon?: string }) => {
+  const createAmenity = (
+    propertyId: number,
+    input: { name: string; icon?: string },
+  ) => {
     const existing = db
       .select()
       .from(amenities)
-      .where(eq(amenities.name, input.name))
+      .where(
+        and(
+          eq(amenities.propertyId, propertyId),
+          eq(amenities.name, input.name),
+        ),
+      )
       .get();
     if (existing) {
       throw new ConflictError("AMENITY_EXISTS", "That amenity already exists");
     }
-    return db.insert(amenities).values(input).returning().get();
+    return db
+      .insert(amenities)
+      .values({ ...input, propertyId })
+      .returning()
+      .get();
   };
 
-  const getAmenity = (id: number) => {
-    const row = db.select().from(amenities).where(eq(amenities.id, id)).get();
+  const getAmenity = (propertyId: number, id: number) => {
+    const row = db
+      .select()
+      .from(amenities)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .get();
     if (!row) throw new NotFoundError("Amenity");
     return row;
   };
 
   const updateAmenity = (
+    propertyId: number,
     id: number,
     patch: { name?: string; icon?: string | null },
   ) => {
     if (Object.keys(patch).length === 0)
       throw new ConflictError("EMPTY_UPDATE", "Nothing to update");
-    getAmenity(id);
+    getAmenity(propertyId, id);
     if (patch.name) {
       const duplicate = db
         .select({ id: amenities.id })
         .from(amenities)
         .where(
-          and(eq(amenities.name, patch.name), sql`${amenities.id} <> ${id}`),
+          and(
+            eq(amenities.propertyId, propertyId),
+            eq(amenities.name, patch.name),
+            sql`${amenities.id} <> ${id}`,
+          ),
         )
         .get();
       if (duplicate) {
@@ -328,12 +375,15 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         );
       }
     }
-    db.update(amenities).set(patch).where(eq(amenities.id, id)).run();
-    return getAmenity(id);
+    db.update(amenities)
+      .set(patch)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .run();
+    return getAmenity(propertyId, id);
   };
 
-  const deleteAmenity = (id: number) => {
-    const amenity = getAmenity(id);
+  const deleteAmenity = (propertyId: number, id: number) => {
+    const amenity = getAmenity(propertyId, id);
     const propertyUseCount = db
       .select({ count: sql<number>`count(*)` })
       .from(propertyAmenities)
@@ -350,7 +400,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         "Remove this amenity from properties and room types before deleting it",
       );
     }
-    db.delete(amenities).where(eq(amenities.id, id)).run();
+    db.delete(amenities)
+      .where(and(eq(amenities.id, id), eq(amenities.propertyId, propertyId)))
+      .run();
     return { deleted: true, amenity };
   };
 
@@ -362,8 +414,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .all()
       .map((r) => r.amenityId);
 
-  const setPropertyAmenities = (propertyId: number, amenityIds: number[]) =>
-    db.transaction((tx) => {
+  const setPropertyAmenities = (propertyId: number, amenityIds: number[]) => {
+    assertAmenitiesBelong(propertyId, amenityIds);
+    return db.transaction((tx) => {
       tx.delete(propertyAmenities)
         .where(eq(propertyAmenities.propertyId, propertyId))
         .run();
@@ -374,6 +427,7 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       }
       return amenityIds;
     });
+  };
 
   /* -------------------------------------------------------------- services */
 
@@ -456,12 +510,132 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .orderBy(desc(propertyImages.isPrimary), propertyImages.id)
       .all();
 
+  const imageFilename = (imageUrl: string) => {
+    const match = /^\/uploads\/([a-f0-9-]+\.(?:jpg|png|webp))$/.exec(imageUrl);
+    if (!match?.[1]) throw new NotFoundError("Image upload");
+    return match[1];
+  };
+
+  const recordPropertyUpload = (
+    propertyId: number,
+    filename: string,
+    isReady = true,
+    isUploading = false,
+  ) => {
+    const property = db
+      .select({ id: properties.id })
+      .from(properties)
+      .where(eq(properties.id, propertyId))
+      .get();
+    if (!property) throw new NotFoundError("Property");
+    return db
+      .insert(propertyUploads)
+      .values({ propertyId, filename, isReady, isUploading })
+      .returning()
+      .get();
+  };
+
+  const listPropertyUploads = (propertyId: number) =>
+    db
+      .select({
+        filename: propertyUploads.filename,
+        isReady: propertyUploads.isReady,
+        isUploading: propertyUploads.isUploading,
+        createdAt: propertyUploads.createdAt,
+      })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.propertyId, propertyId))
+      .orderBy(desc(propertyUploads.createdAt), propertyUploads.filename)
+      .all();
+
+  const markPropertyUploadReady = (propertyId: number, filename: string) => {
+    const updated = db
+      .update(propertyUploads)
+      .set({ isReady: true, isUploading: false })
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .returning({ id: propertyUploads.id })
+      .get();
+    if (!updated) throw new NotFoundError("Image upload");
+  };
+
+  const markPropertyUploadFailed = (propertyId: number, filename: string) => {
+    db.update(propertyUploads)
+      .set({ isUploading: false })
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+          eq(propertyUploads.isReady, false),
+        ),
+      )
+      .run();
+  };
+
+  const isPropertyUploadInProgress = (propertyId: number, filename: string) =>
+    Boolean(
+      db
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isUploading, true),
+          ),
+        )
+        .get(),
+    );
+
+  const resetInterruptedPropertyUploads = () =>
+    db
+      .update(propertyUploads)
+      .set({ isUploading: false })
+      .where(
+        and(
+          eq(propertyUploads.isReady, false),
+          eq(propertyUploads.isUploading, true),
+        ),
+      )
+      .run();
+
+  const ownsPropertyUpload = (propertyId: number, filename: string) =>
+    Boolean(
+      db
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+          ),
+        )
+        .get(),
+    );
+
   /** Only one image may be primary, so setting a new one clears the old. */
   const addPropertyImage = (
     propertyId: number,
     input: { imageUrl: string; altText?: string; isPrimary?: boolean },
   ) =>
     db.transaction((tx) => {
+      const filename = imageFilename(input.imageUrl);
+      const upload = tx
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isReady, true),
+          ),
+        )
+        .get();
+      if (!upload) throw new NotFoundError("Image upload");
       if (input.isPrimary) {
         tx.update(propertyImages)
           .set({ isPrimary: false })
@@ -540,10 +714,24 @@ export const createCatalogService = ({ db }: { db: Db }) => {
       .all();
 
   const addRoomTypeImage = (
+    propertyId: number,
     roomTypeId: number,
     input: { imageUrl: string; altText?: string; isPrimary?: boolean },
   ) =>
     db.transaction((tx) => {
+      const filename = imageFilename(input.imageUrl);
+      const upload = tx
+        .select({ id: propertyUploads.id })
+        .from(propertyUploads)
+        .where(
+          and(
+            eq(propertyUploads.propertyId, propertyId),
+            eq(propertyUploads.filename, filename),
+            eq(propertyUploads.isReady, true),
+          ),
+        )
+        .get();
+      if (!upload) throw new NotFoundError("Image upload");
       if (input.isPrimary) {
         tx.update(roomTypeImages)
           .set({ isPrimary: false })
@@ -627,6 +815,86 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         .get(),
     );
 
+  const deletePropertyUpload = (propertyId: number, filename: string) => {
+    const owner = db
+      .select({
+        propertyId: propertyUploads.propertyId,
+        isReady: propertyUploads.isReady,
+      })
+      .from(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .get();
+    if (!owner) throw new NotFoundError("Image upload");
+    if (isImageReferenced(`/uploads/${filename}`)) {
+      throw new ConflictError(
+        "IMAGE_IN_USE",
+        "This image is attached to a property or room type",
+      );
+    }
+    db.delete(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .run();
+    const remainingOwner = db
+      .select({ id: propertyUploads.id })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .get();
+    return remainingOwner ? null : [owner];
+  };
+
+  const restorePropertyUploads = (
+    filename: string,
+    owners: Array<{ propertyId: number; isReady: boolean }>,
+  ) => {
+    if (owners.length === 0) return;
+    db.insert(propertyUploads)
+      .values(owners.map((owner) => ({ ...owner, filename })))
+      .onConflictDoNothing()
+      .run();
+  };
+
+  const cleanupUnusedImageUpload = (propertyId: number, filename: string) => {
+    if (isImageReferenced(`/uploads/${filename}`)) return null;
+    const owner = db
+      .select({
+        propertyId: propertyUploads.propertyId,
+        isReady: propertyUploads.isReady,
+      })
+      .from(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .get();
+    if (!owner) return null;
+    db.delete(propertyUploads)
+      .where(
+        and(
+          eq(propertyUploads.propertyId, propertyId),
+          eq(propertyUploads.filename, filename),
+        ),
+      )
+      .run();
+    const remainingOwner = db
+      .select({ id: propertyUploads.id })
+      .from(propertyUploads)
+      .where(eq(propertyUploads.filename, filename))
+      .get();
+    return remainingOwner ? null : [owner];
+  };
+
   return {
     listRoomTypes,
     getRoomType,
@@ -654,6 +922,16 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     updateService,
     archiveService,
     listPropertyImages,
+    recordPropertyUpload,
+    listPropertyUploads,
+    markPropertyUploadReady,
+    markPropertyUploadFailed,
+    isPropertyUploadInProgress,
+    resetInterruptedPropertyUploads,
+    ownsPropertyUpload,
+    deletePropertyUpload,
+    restorePropertyUploads,
+    cleanupUnusedImageUpload,
     addPropertyImage,
     updatePropertyImage,
     deletePropertyImage,

@@ -16,6 +16,7 @@ import { adminRoutes } from "./routes/admin";
 import { setupRoutes } from "./routes/setup";
 import { uploadRoutes } from "./routes/uploads";
 import { publicBookingRoutes } from "./routes/public/bookings";
+import { publicPropertyRoutes } from "./routes/public/properties";
 import { staffBillingRoutes } from "./routes/staff/billing";
 import { staffBookingRoutes } from "./routes/staff/bookings";
 import { staffCatalogRoutes } from "./routes/staff/catalog";
@@ -125,7 +126,8 @@ export function buildApp(c: Container) {
         },
         {
           name: "Public",
-          description: "Public booking & availability endpoints",
+          description:
+            "Public property listings, availability, and booking endpoints",
         },
         { name: "Staff Bookings", description: "Property booking management" },
         { name: "Staff Billing", description: "Payments, proofs & invoices" },
@@ -155,6 +157,7 @@ export function buildApp(c: Container) {
   app.register(setupRoutes(deps), { prefix: "/api/v1" });
   app.register(adminRoutes(deps), { prefix: "/api/v1/admin" });
   app.register(uploadRoutes(deps), { prefix: "/api/v1" });
+  app.register(publicPropertyRoutes(deps), { prefix: "/api/v1/public" });
   app.register(publicBookingRoutes(deps), { prefix: "/api/v1/public" });
   app.register(meRoutes(deps), { prefix: "/api/v1" });
   for (const routes of [

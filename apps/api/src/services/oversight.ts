@@ -6,6 +6,7 @@ import { auditLogs, user } from "../db/schema";
 
 export const createOversightService = ({ db }: { db: Db }) => {
   const list = (filter: {
+    propertyId?: number;
     entity?: string;
     entityId?: string;
     userId?: string;
@@ -16,6 +17,8 @@ export const createOversightService = ({ db }: { db: Db }) => {
     offset: number;
   }) => {
     const filters = [];
+    if (filter.propertyId !== undefined)
+      filters.push(eq(auditLogs.propertyId, filter.propertyId));
     if (filter.entity) filters.push(eq(auditLogs.entity, filter.entity));
     if (filter.entityId) filters.push(eq(auditLogs.entityId, filter.entityId));
     if (filter.userId) filters.push(eq(auditLogs.userId, filter.userId));

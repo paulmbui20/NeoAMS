@@ -1,5 +1,4 @@
 // src/core/storage.ts
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DetectedImage } from "./uploads";
@@ -11,7 +10,11 @@ export interface UploadedFile {
 }
 
 export interface StorageProvider {
-  save(file: Buffer, image: DetectedImage): Promise<UploadedFile>;
+  save(
+    file: Buffer,
+    image: DetectedImage,
+    filename: string,
+  ): Promise<UploadedFile>;
   delete(filename: string): Promise<void>;
   read(filename: string): Promise<Buffer>;
 }
@@ -27,9 +30,12 @@ export class LocalStorage implements StorageProvider {
     await mkdir(this.uploadDir, { recursive: true });
   }
 
-  async save(file: Buffer, image: DetectedImage): Promise<UploadedFile> {
+  async save(
+    file: Buffer,
+    image: DetectedImage,
+    filename: string,
+  ): Promise<UploadedFile> {
     await this.ensureDir();
-    const filename = `${randomUUID()}${image.ext}`;
     await writeFile(join(this.uploadDir, filename), file);
     return {
       filename,
@@ -41,8 +47,9 @@ export class LocalStorage implements StorageProvider {
   async delete(filename: string): Promise<void> {
     try {
       await unlink(join(this.uploadDir, filename));
-    } catch {
-      // Already gone. Deleting an image should never fail the request.
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") throw error;
     }
   }
 

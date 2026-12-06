@@ -106,7 +106,7 @@ export async function seed(db = createDb(env.DB_FILE_NAME)) {
         latitude: -1.3194,
         longitude: 36.7065,
         isActive: true,
-        checkInTime: "14:00",
+        checkInTime: "19:00",
         checkOutTime: "10:00",
         depositPercent: 30,
       })

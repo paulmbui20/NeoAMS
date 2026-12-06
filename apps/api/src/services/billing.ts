@@ -261,6 +261,7 @@ export const createBillingService = ({
           });
           audit.log(tx, {
             actor,
+            propertyId,
             action: "payment.refund",
             entity: "payment",
             entityId: row.id,
@@ -349,6 +350,7 @@ export const createBillingService = ({
           .get();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "payment_option.create",
           entity: "payment_option",
           entityId: row.id,
@@ -386,6 +388,7 @@ export const createBillingService = ({
           .get();
         audit.log(tx, {
           actor,
+          propertyId,
           action: "payment_option.update",
           entity: "payment_option",
           entityId: optionId,

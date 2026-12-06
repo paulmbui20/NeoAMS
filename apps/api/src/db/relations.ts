@@ -18,6 +18,7 @@ export const relations = defineRelations(schema, (r) => ({
   properties: {
     staff: r.many.propertyStaff(),
     images: r.many.propertyImages(),
+    uploads: r.many.propertyUploads(),
     amenities: r.many.propertyAmenities(),
     roomTypes: r.many.roomTypes(),
     rooms: r.many.rooms(),
@@ -35,6 +36,12 @@ export const relations = defineRelations(schema, (r) => ({
   propertyImages: {
     property: r.one.properties({
       from: r.propertyImages.propertyId,
+      to: r.properties.id,
+    }),
+  },
+  propertyUploads: {
+    property: r.one.properties({
+      from: r.propertyUploads.propertyId,
       to: r.properties.id,
     }),
   },

@@ -80,11 +80,41 @@ export const propertyImages = sqliteTable(
   ],
 );
 
-export const amenities = sqliteTable("amenities", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  name: text("name").notNull().unique(), // "WiFi", "Parking", "Pool", ...
-  icon: text("icon"),
-});
+export const propertyUploads = sqliteTable(
+  "property_uploads",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    isReady: integer("is_ready", { mode: "boolean" }).notNull().default(true),
+    isUploading: integer("is_uploading", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("property_uploads_property_filename_uq").on(
+      t.propertyId,
+      t.filename,
+    ),
+    index("property_uploads_filename_idx").on(t.filename),
+  ],
+);
+
+export const amenities = sqliteTable(
+  "amenities",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    name: text("name").notNull(), // "WiFi", "Parking", "Pool", ...
+    icon: text("icon"),
+  },
+  (t) => [uniqueIndex("amenities_property_name_uq").on(t.propertyId, t.name)],
+);
 
 export const propertyAmenities = sqliteTable(
   "property_amenities",

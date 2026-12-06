@@ -1,4 +1,4 @@
-# NeoAMS (Accommodation Management System That Works)
+# NeoAMS (NEO - Accommodation Management System) API
 
 A high-performance property management and booking engine for Bed & Breakfasts (BnBs), boutique hotels, and guesthouses. Built with **Bun**, **Fastify**, **Better Auth**, and **Drizzle ORM** (backed by SQLite with WAL mode).
 
@@ -8,7 +8,10 @@ A high-performance property management and booking engine for Bed & Breakfasts (
 
 - **Multi-Property & Staff Access Control**:
   - Global `admin` and `user` accounts with property-specific roles (`owner`, `manager`, `receptionist`, `accountant`, `staff`).
-  - Granular permission matrix (`booking:read`, `booking:write`, `guest:read`, `guest:write`, `billing:read`, `billing:record`, etc.).
+  - Property owners and staff can access only properties to which they are assigned. Global administrators retain system-wide access.
+  - Owner assignments are managed by global administrators, and each property must retain at least one owner.
+  - Property-scoped authorization and data access cover bookings, guests, rooms, finance, staff, and image records/uploads.
+  - Granular permissions include `booking:read`, `booking:write`, `guest:read`, `guest:write`, `payment:write`, `payment:refund`, `expense:manage`, `report:read`, and `audit:read`.
 - **Dynamic Availability Engine**:
   - Live, date-range availability calculations preventing overbooking without static room-count counters.
   - Automatic expiry handling for unpaid online holds (`BOOKING_HOLD_MINUTES` / `PROOF_HOLD_HOURS`).
@@ -20,6 +23,9 @@ A high-performance property management and booking engine for Bed & Breakfasts (
   - Multi-method payments (M-Pesa Till / Paybill, card, cash, bank transfer) and payment verification.
   - Payment proof uploads for manual / semi-automated reconciliation.
   - Standardized monetary values tracked strictly in minor units (`_cents`).
+- **Property Images**:
+  - Uploads, image records, and deletion are scoped to a property.
+  - Image delivery remains public so property listing websites can use the image URLs.
 - **Desk & Guest Management**:
   - Safe guest identity deduplication and profile retrieval.
   - Transaction-safe `findOrCreateOne` guest workflows.
@@ -74,26 +80,43 @@ src/
 
 ### 1. Environment Setup
 
-Copy `.env.example` to `.env` and configure your settings:
+From the repository root, copy the example environment file into the API workspace and configure it:
 
 ```bash
-cp .env.example .env
+cp .env.example apps/api/.env
 ```
 
 Example `.env`:
 
 ```env
 DB_FILE_NAME=neoams.sqlite
-BETTER_AUTH_SECRET=your-32-characters-secret-key-change-this-in-prod
+BETTER_AUTH_SECRET=replace-with-at-least-32-random-characters
 BETTER_AUTH_URL=http://localhost:3000
 FRONTEND_URL=http://localhost:5173
 PORT=3000
 TRUST_PROXY=false
 BOOKING_HOLD_MINUTES=120
 PROOF_HOLD_HOURS=24
+SETUP_TOKEN=
+UPLOAD_DIR=./uploads
+MAX_UPLOAD_BYTES=5242880
+RATE_LIMIT_ENABLED=true
+RATE_LIMIT_SIGN_IN_MAX=10
 ```
 
+`DB_FILE_NAME` is relative to the API process working directory unless an absolute path is used. Ensure its parent directory exists and is writable. Set `UPLOAD_DIR` to a persistent writable directory if uploaded images must survive restarts or deployments.
+
+Generate a secret for local or production use with:
+
+```bash
+openssl rand -hex 32
+```
+
+Never use the example secret or seeded passwords in production. Keep `.env` files and database/upload storage out of version control.
+
 ### 2. Install Dependencies
+
+Run workspace commands from the repository root:
 
 ```bash
 bun install
@@ -101,36 +124,35 @@ bun install
 
 ### 3. Database Migrations & Seeding
 
-Generate / push migrations and seed the initial dataset:
+The server applies pending migrations at startup. To generate or apply migrations manually:
 
 ```bash
-# Generate SQL migrations
+cd apps/api
 bun run db:generate
-
-# Apply migrations
 bun run db:migrate
-
-# Seed demo property, room types, rooms, payment options, and admin/manager accounts
 bun src/db/seed.ts
 ```
 
-> **Default Seed Accounts:**
+The seed creates a demo property, rooms, payment options, and local development accounts:
+
+> **Development accounts only**
 >
-> - **Admin**: `admin@neoams.com` / `Admin1234#` (Global Admin & Property Owner)
-> - **Manager**: `manager@safarihaven.co.ke` / `Manager1234#` (Property Manager)
+> - Admin: `admin@neoams.com` / `Admin1234#`
+> - Manager: `manager@safarihaven.co.ke` / `Manager1234#`
+>   These credentials are for local development only. Do not seed them in a production environment.
 
 ### 4. Running the Server
 
 Start in development mode with auto-reload:
 
 ```bash
-bun run dev
+bun run --filter neoams-api dev
 ```
 
 Or start in production mode:
 
 ```bash
-bun run start
+bun run --filter neoams-api start
 ```
 
 ---
@@ -145,33 +167,69 @@ http://localhost:3000/reference
 
 ---
 
+## Access and Property Isolation
+
+The API uses a global `admin` role and property-specific staff roles. A global administrator can manage the whole installation and work across properties. Every other staff request must be authorized for the `:propertyId` in the URL; an owner's access is limited to properties where that user has an owner assignment.
+
+Property-scoped services keep records such as bookings, guests, payments, expenses, catalog items, staff, and image metadata associated with their property. The API also scopes image upload and delete operations by property. `GET /api/v1/uploads/:filename` is intentionally public for listing websites; it serves images, not private files.
+
+The unauthenticated public API is deliberately limited to public listing availability and guest booking workflows. It is not a way to browse staff or financial data. Public booking endpoints use rate limits; public image delivery does not require a session.
+
+Active properties are listed for public sites; inactive properties return the same not-found response as unknown slugs. Public detail responses contain general location (country, county, and town), active room types, property and room-type images, amenities, and active services. They do not expose direct contact details, exact address/coordinates, staff, finance records, physical room numbers, or room operational status. Listing responses are paginated and cached briefly for public web delivery.
+
+### Public listing quick start
+
+```bash
+curl 'http://localhost:3000/api/v1/public/properties?limit=20&offset=0&county=Nairobi'
+curl 'http://localhost:3000/api/v1/public/properties/safari-haven-residence'
+```
+
+The list accepts `limit` (1–50), `offset`, and exact `country`, `county`, or `town` filters. It returns card fields and a primary/fallback cover image. The detail response includes general location, check-in/out times, galleries, amenities, active services, and active **room types** with pricing and per-type images/amenities. For privacy, it omits direct contact details, exact street address, and precise coordinates. It never includes physical room numbers or room status. Prices are integer KES cents; use the existing `/api/v1/public/properties/:slug/availability` endpoint for date- and party-specific availability and quotes.
+
 ## API Overview
 
-| Route                                                     | Method        | Description                                                                      | Access                                   |
-| :-------------------------------------------------------- | :------------ | :------------------------------------------------------------------------------- | :--------------------------------------- |
-| `/api/auth/*`                                             | `GET`, `POST` | Better Auth endpoints (sign-in, sign-up, sign-out)                               | Public                                   |
-| `/api/v1/me`                                              | `GET`         | Get authenticated user info & accessible properties                              | Authenticated                            |
-| `/api/v1/me/guest`                                        | `GET`, `PUT`  | View or update guest profile                                                     | Authenticated                            |
-| `/api/v1/me/bookings`                                     | `GET`         | View booking history for authenticated user                                      | Authenticated                            |
-| `/api/v1/public/properties/:slug/availability`            | `GET`         | Check room availability & pricing for stay dates                                 | Public                                   |
-| `/api/v1/public/properties/:slug/bookings`                | `POST`        | Create online booking with provisional hold                                      | Public / User                            |
-| `/api/v1/public/bookings/:reference`                      | `GET`         | View booking summary (by reference + phone/session)                              | Public / Guest                           |
-| `/api/v1/public/bookings/:reference/proof`                | `POST`        | Submit payment confirmation / proof message                                      | Public / Guest                           |
-| `/api/v1/public/bookings/:reference/cancel`               | `POST`        | Self-service cancellation                                                        | Public / Guest                           |
-| `/api/v1/properties/:propertyId/bookings`                 | `GET`, `POST` | List property bookings or create desk reservation                                | Staff (`booking:read` / `booking:write`) |
-| `/api/v1/properties/:propertyId/bookings/:id`             | `GET`         | Detailed booking view                                                            | Staff (`booking:read`)                   |
-| `/api/v1/properties/:propertyId/bookings/:id/:transition` | `POST`        | Execute status transition (`confirm`, `checkIn`, `checkOut`, `noShow`, `cancel`) | Staff (`booking:transition`)             |
-| `/api/v1/properties/:propertyId/guests`                   | `GET`, `POST` | Search guests or find/create guest record                                        | Staff (`guest:read` / `guest:write`)     |
-| `/api/v1/properties/:propertyId/payments`                 | `POST`        | Record payment, deposit, or refund                                               | Staff (`billing:record`)                 |
-| `/api/v1/properties/:propertyId/payments/:id/review`      | `POST`        | Verify or reject guest-submitted payment proof                                   | Staff (`billing:review`)                 |
+The complete, interactive OpenAPI reference is available at [`/reference`](http://localhost:3000/reference). The routes below summarize the main API surface; request and response schemas are documented there.
+
+| Route                                                                                                  | Methods                                 | Purpose and access                                                                                                                                |
+| :----------------------------------------------------------------------------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/api/v1/setup/status`, `/api/v1/setup`                                                                | `GET`, `POST`                           | Check whether first-run setup is needed and create the initial administrator; setup is available only before installation.                        |
+| `/api/auth/*`                                                                                          | `GET`, `POST`                           | Better Auth sign-in, sign-out, and session endpoints.                                                                                             |
+| `/api/v1/me`                                                                                           | `GET`                                   | Current signed-in user, accessible properties, and guest profile.                                                                                 |
+| `/api/v1/me/password`                                                                                  | `POST`                                  | Change the current user's password.                                                                                                               |
+| `/api/v1/me/guest`                                                                                     | `GET`, `PUT`                            | Read or update the signed-in guest profile.                                                                                                       |
+| `/api/v1/me/bookings...`                                                                               | `GET`, `POST`                           | Signed-in user's booking history, booking details, cancellation, and payment proof.                                                               |
+| `/api/v1/admin/properties...`                                                                          | `GET`, `POST`, `PATCH`                  | Global-admin property directory and property management.                                                                                          |
+| `/api/v1/admin/users...`                                                                               | `GET`, `POST`, `PATCH`                  | Global-admin account management, including role changes, bans, password resets, and session revocation.                                           |
+| `/api/v1/admin/legacy-desk-guests`                                                                     | `GET`                                   | List unassigned legacy desk guests without booking links; global admin only.                                                                      |
+| `/api/v1/admin/legacy-desk-guests/:id/assign`                                                          | `POST`                                  | Explicitly assign an unresolved legacy desk guest to a property; global admin only.                                                               |
+| `/api/v1/public/properties`                                                                            | `GET`                                   | Paginated active property cards; supports `limit`, `offset`, `country`, `county`, and `town` filters.                                             |
+| `/api/v1/public/properties/:slug`                                                                      | `GET`                                   | Active property details with general location, images, amenities, services, and bookable room types.                                              |
+| `/api/v1/public/properties/:slug/availability`                                                         | `GET`                                   | Public property availability and pricing lookup.                                                                                                  |
+| `/api/v1/public/properties/:slug/bookings`                                                             | `POST`                                  | Create an online booking with an unpaid hold.                                                                                                     |
+| `/api/v1/public/bookings/lookup`                                                                       | `POST`                                  | Look up a booking using its reference and guest phone number.                                                                                     |
+| `/api/v1/public/bookings/:reference/payments`                                                          | `POST`                                  | Submit guest payment proof.                                                                                                                       |
+| `/api/v1/public/bookings/:reference/cancel`                                                            | `POST`                                  | Request guest self-service cancellation.                                                                                                          |
+| `/api/v1/properties/:propertyId/bookings...`                                                           | `GET`, `POST`, `PATCH`, `DELETE`        | Property-scoped availability, desk bookings, booking edits, guest/service lines, and lifecycle actions. Requires the relevant booking permission. |
+| `/api/v1/properties/:propertyId/guests...`                                                             | `GET`, `POST`, `PATCH`                  | Search, create, and update property-scoped guest records. Requires the relevant guest permission.                                                 |
+| `/api/v1/properties/:propertyId/rooms...`, `/room-types...`, `/services...`, `/amenities...`           | `GET`, `POST`, `PATCH`, `DELETE`, `PUT` | Property catalog and room management; access depends on the operation and catalog permissions.                                                    |
+| `/api/v1/properties/:propertyId`                                                                       | `GET`, `PATCH`                          | Read property settings or update settings with `property:manage`.                                                                                 |
+| `/api/v1/properties/:propertyId/staff...`                                                              | `GET`, `POST`, `PATCH`, `DELETE`        | Manage a property's roster. Global admins alone may assign, promote, or remove owners; the last owner cannot be removed.                          |
+| `/api/v1/properties/:propertyId/payments...`, `/payment-options...`                                    | `GET`, `POST`, `PATCH`, `DELETE`        | Property payments, payment review/refunds, and payment destination settings. Requires the relevant payment/property permission.                   |
+| `/api/v1/properties/:propertyId/expenses...`, `/reports/summary`, `/today`, `/activity`, `/audit-logs` | `GET`, `POST`, `PATCH`, `DELETE`        | Property-scoped finance, reports, front-desk overview, and audit history. Requires the relevant permission.                                       |
+| `/api/v1/properties/:propertyId/uploads`                                                               | `GET`, `POST`                           | List owned uploads (including pending recovery entries) or upload a validated image; requires `catalog:manage`.                                   |
+| `/api/v1/properties/:propertyId/uploads/:filename`                                                     | `DELETE`                                | Delete an unused upload owned by that property; requires `catalog:manage`.                                                                        |
+| `/api/v1/uploads/:filename`                                                                            | `GET`                                   | Serve a public listing image.                                                                                                                     |
+
+The `...` suffix groups related subroutes; it is descriptive, not a literal endpoint. The OpenAPI reference lists each method and schema.
 
 ---
 
 ## Scripts
 
-- `bun run dev`: Runs the Fastify server with hot reload.
-- `bun run start`: Runs the server in production mode.
-- `bun run db:generate`: Generates Drizzle migration files based on schema changes.
-- `bun run db:migrate`: Runs pending SQLite migrations.
-- `bun run db:studio`: Opens Drizzle Studio GUI for exploring the database.
-- `bun x tsc --noEmit`: Typechecks the entire TypeScript codebase.
+- `bun run --filter neoams-api dev`: Runs the API with watch mode.
+- `bun run --filter neoams-api start`: Starts the API.
+- `bun run --filter neoams-api test`: Runs the API test suite.
+- `bun run --filter neoams-api check`: Typechecks the API.
+- `bun run --filter neoams-api db:generate`: Generates Drizzle migrations from schema changes.
+- `bun run --filter neoams-api db:migrate`: Applies pending Drizzle migrations.
+- `bun run --filter neoams-api db:studio`: Opens Drizzle Studio.
