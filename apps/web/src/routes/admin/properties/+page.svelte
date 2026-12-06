@@ -16,7 +16,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import SearchField from "$lib/components/ui/SearchField.svelte";
-  import Select from "$lib/components/ui/Select.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
@@ -707,20 +707,26 @@
           label="Search properties"
           class="sm:w-64"
         />
-        <Select
+        <SearchableSelect
           value={filterCountyId}
           options={filterCountyOptions}
+          placeholder="All counties"
+          searchPlaceholder="Search counties…"
+          clearable
           onchange={(val) => {
             filterCountyId = val;
             filterTownId = "";
           }}
-          class="w-44"
+          class="w-48"
         />
-        <Select
+        <SearchableSelect
           bind:value={filterTownId}
           options={filterTownOptions}
+          placeholder={filterCountyId ? "All towns" : "Select county first"}
+          searchPlaceholder="Search towns…"
+          clearable
           disabled={!filterCountyId}
-          class="w-44"
+          class="w-48"
         />
       </div>
       {#if q || filterCountyId || filterTownId}
@@ -780,12 +786,14 @@
               required
             >
               {#snippet children({ id, describedBy, invalid })}
-                <Select
+                <SearchableSelect
                   {id}
                   {describedBy}
                   value={propertyForm.countyId}
                   options={countyOptions}
                   placeholder="Select county"
+                  searchPlaceholder="Search counties…"
+                  required
                   error={invalid ? propertyErrors.county : null}
                   onchange={(val) => {
                     propertyForm.countyId = val;
@@ -805,7 +813,7 @@
               required
             >
               {#snippet children({ id, describedBy, invalid })}
-                <Select
+                <SearchableSelect
                   {id}
                   {describedBy}
                   value={propertyForm.townId}
@@ -813,6 +821,8 @@
                   placeholder={propertyForm.countyId
                     ? "Select town"
                     : "Select county first"}
+                  searchPlaceholder="Search towns…"
+                  required
                   disabled={!propertyForm.countyId}
                   error={invalid ? propertyErrors.town : null}
                   onchange={(val) => {
@@ -1205,12 +1215,14 @@
 
         <Field label="County" error={editPropertyErrors.county} required>
           {#snippet children({ id, describedBy, invalid })}
-            <Select
+            <SearchableSelect
               {id}
               {describedBy}
               value={editPropertyForm.countyId}
               options={countyOptions}
               placeholder="Select county"
+              searchPlaceholder="Search counties…"
+              required
               error={invalid ? editPropertyErrors.county : null}
               onchange={(val) => {
                 editPropertyForm.countyId = val;
@@ -1229,7 +1241,7 @@
           required
         >
           {#snippet children({ id, describedBy, invalid })}
-            <Select
+            <SearchableSelect
               {id}
               {describedBy}
               bind:value={editPropertyForm.townId}
@@ -1237,6 +1249,8 @@
               placeholder={editPropertyForm.countyId
                 ? "Select town"
                 : "Select county first"}
+              searchPlaceholder="Search towns…"
+              required
               disabled={!editPropertyForm.countyId}
               error={invalid ? editPropertyErrors.town : null}
             />
@@ -1515,24 +1529,25 @@
         </div>
         <Field label="Add an owner">
           {#snippet children({ id, describedBy })}
-            <select
+            <SearchableSelect
               {id}
-              aria-describedby={describedBy}
+              {describedBy}
               bind:value={selectedOwnerId}
-              class="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
-            >
-              <option value="">Select an account…</option>
-              {#each assignableOwnerAccounts as account (account.id)}
-                {@const member = propertyRoster.find(
+              placeholder="Select an account…"
+              searchPlaceholder="Search accounts…"
+              clearable
+              options={assignableOwnerAccounts.map((account) => {
+                const member = propertyRoster.find(
                   (entry) => entry.userId === account.id,
-                )}
-                <option value={account.id}>
-                  {account.name} — {account.email}{member
-                    ? ` (promote from ${member.role})`
-                    : ""}
-                </option>
-              {/each}
-            </select>
+                );
+                return {
+                  value: account.id,
+                  label: `${account.name} — ${account.email}${
+                    member ? ` (promote from ${member.role})` : ""
+                  }`,
+                };
+              })}
+            />
           {/snippet}
         </Field>
         {#if assignableOwnerAccounts.length === 0}

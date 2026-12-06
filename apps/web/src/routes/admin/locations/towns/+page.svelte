@@ -17,7 +17,7 @@
   import Input from "$lib/components/ui/Input.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import SearchField from "$lib/components/ui/SearchField.svelte";
-  import Select from "$lib/components/ui/Select.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import {
@@ -282,9 +282,12 @@
         placeholder="Search towns by name, slug, or county..."
         class="w-full sm:w-72"
       />
-      <Select
+      <SearchableSelect
         bind:value={filterCountyId}
         options={filterCountyOptions}
+        placeholder="All counties"
+        searchPlaceholder="Search counties…"
+        clearable
         class="w-48"
       />
     </div>
@@ -403,12 +406,14 @@
     <form class="space-y-4" onsubmit={submitForm}>
       <Field label="County" error={formErrors.countyId} required>
         {#snippet children({ id, describedBy, invalid })}
-          <Select
+          <SearchableSelect
             {id}
             {describedBy}
             bind:value={countyId}
             options={countyOptions}
             placeholder="Select a county"
+            searchPlaceholder="Search counties…"
+            required
             error={invalid ? formErrors.countyId : null}
           />
         {/snippet}

@@ -9,6 +9,7 @@
 -->
 <script lang="ts">
   import type { PropertyAccess } from "$lib/api/session.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
 
   type Props = {
     properties: PropertyAccess[];
@@ -20,10 +21,9 @@
 
   let { properties, current, onchange, isAdmin = false }: Props = $props();
 
-  const select = (event: Event) => {
-    const value = (event.currentTarget as HTMLSelectElement).value;
-    onchange(value === "" ? null : Number(value));
-  };
+  const options = $derived(
+    properties.map((p) => ({ value: String(p.id), label: p.name })),
+  );
 </script>
 
 {#if properties.length === 0}
@@ -47,17 +47,18 @@
     </span>
   </div>
 {:else}
-  <label class="flex items-center gap-2">
-    <span class="sr-only">Property</span>
-    <select
-      class="h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-ink focus:border-accent"
-      value={current ?? ""}
-      onchange={select}
-    >
-      <option value="">Choose a property…</option>
-      {#each properties as property (property.id)}
-        <option value={property.id}>{property.name}</option>
-      {/each}
-    </select>
-  </label>
+  <div class="flex items-center gap-2">
+    <label class="sr-only" for="shell-property-picker">Property</label>
+    <SearchableSelect
+      id="shell-property-picker"
+      size="sm"
+      value={current !== null ? String(current) : ""}
+      {options}
+      placeholder="Choose a property…"
+      searchPlaceholder="Search properties…"
+      clearable
+      class="w-48 sm:w-56"
+      onchange={(val) => onchange(val === "" ? null : Number(val))}
+    />
+  </div>
 {/if}
