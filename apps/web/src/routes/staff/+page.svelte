@@ -72,6 +72,7 @@
 
   // Add staff modal state
   let adding = $state(false);
+  let modalGeneration = 0;
   let mode = $state<"existing" | "new">("existing");
   let selectedUserId = $state("");
   let userSearchQuery = $state("");
@@ -168,6 +169,7 @@
     tempPassword = "";
     role = "staff";
     mode = allUsers.length > 0 ? "existing" : "new";
+    modalGeneration++;
     adding = true;
     void loadUsersIfAdmin();
   }
@@ -197,6 +199,8 @@
     // sequence, so an earlier one cannot clear its busy state or close its
     // modal.
     const request = ++addSequence;
+    const submittedModalGeneration = modalGeneration;
+    const submittedPropertyId = propertyId;
     const submittedMode = mode;
     const submittedUserId = selectedUserId;
     const submittedEmail = email.trim();
@@ -252,22 +256,35 @@
     if (request !== addSequence) return;
 
     // The POST is done, so the dialog may close while the roster reloads.
-    if (added) adding = false;
+    if (added && submittedModalGeneration === modalGeneration) adding = false;
 
-    // A timed-out POST may still have added the member. Reload and look for the
-    // person before reporting a failure, so the dialog does not invite a retry
-    // for a submission that actually landed.
+    // A timed-out POST may still have added the member. Fetch the property
+    // roster directly (independent of loadSequence display race checks) to check
+    // if the person was added.
     if (added || timedOut) {
-      await load();
-      if (timedOut && request === addSequence) {
-        const mine = staff.some((member) =>
+      let mine = false;
+      try {
+        const result = await api.get<{ data: StaffMember[] }>(
+          `/properties/${submittedPropertyId}/staff`,
+        );
+        mine = result.data.some((member) =>
           submittedMode === "existing"
             ? member.userId === submittedUserId
             : member.email.toLowerCase() === submittedEmail.toLowerCase(),
         );
+      } catch {
+        // Fallback to display staff if fetch fails
+        mine = staff.some((member) =>
+          submittedMode === "existing"
+            ? member.userId === submittedUserId
+            : member.email.toLowerCase() === submittedEmail.toLowerCase(),
+        );
+      }
+
+      if (request === addSequence) {
         addReconciling = false;
         if (mine) {
-          adding = false;
+          if (submittedModalGeneration === modalGeneration) adding = false;
           toast.success(
             "Added to roster",
             submittedMode === "new"
@@ -276,6 +293,9 @@
           );
         }
       }
+
+      // Also trigger a normal load to update the page if viewing this property
+      await load();
     }
   }
 
