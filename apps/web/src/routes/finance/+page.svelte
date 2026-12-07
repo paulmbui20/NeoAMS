@@ -30,6 +30,7 @@
     paymentTone,
     shillingsToCents,
   } from "$lib/ui/status";
+  import { dateInNairobi, shiftDate } from "$lib/ui/date";
   import { RotateCcw, Check, X, RefreshCw } from "lucide-svelte";
 
   type Summary = {
@@ -68,15 +69,9 @@
     paymentDate: string;
   };
 
-  const today = new Date();
-  const monthStart = new Date(
-    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1),
-  )
-    .toISOString()
-    .slice(0, 10);
-  const todayString = today.toISOString().slice(0, 10);
+  const todayString = dateInNairobi();
 
-  let from = $state(monthStart);
+  let from = $state(shiftDate(todayString, -29));
   let to = $state(todayString);
 
   let summary = $state<Summary | null>(null);

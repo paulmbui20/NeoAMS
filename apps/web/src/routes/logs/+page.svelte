@@ -17,6 +17,7 @@
   import Input from "$lib/components/ui/Input.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import Table from "$lib/components/ui/Table.svelte";
+  import { dateInNairobi, shiftDate } from "$lib/ui/date";
   import { ChevronLeft, ChevronRight, Eye, RefreshCw } from "lucide-svelte";
 
   type LogEntry = {
@@ -45,29 +46,11 @@
   let offset = $state(0);
   let actor = $state("");
   let entity = $state("");
-  let from = $state(shiftDate(nairobiDate(), -6));
-  let to = $state(nairobiDate());
-  let datePreset = $state<"today" | "7d" | "30d" | "all" | "custom">("7d");
+  let from = $state(shiftDate(dateInNairobi(), -29));
+  let to = $state(dateInNairobi());
+  let datePreset = $state<"today" | "7d" | "30d" | "all" | "custom">("30d");
   let selectedLog = $state<LogEntry | null>(null);
   const LIMIT = 50;
-
-  function nairobiDate(date = new Date()) {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Africa/Nairobi",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(date);
-    const value = (type: Intl.DateTimeFormatPartTypes) =>
-      parts.find((part) => part.type === type)?.value ?? "";
-    return `${value("year")}-${value("month")}-${value("day")}`;
-  }
-
-  function shiftDate(date: string, days: number) {
-    const shifted = new Date(`${date}T00:00:00Z`);
-    shifted.setUTCDate(shifted.getUTCDate() + days);
-    return shifted.toISOString().slice(0, 10);
-  }
 
   function setDatePreset(preset: "today" | "7d" | "30d" | "all") {
     datePreset = preset;
@@ -75,7 +58,7 @@
       from = "";
       to = "";
     } else {
-      to = nairobiDate();
+      to = dateInNairobi();
       from = shiftDate(to, preset === "today" ? 0 : preset === "7d" ? -6 : -29);
     }
     void load(true);

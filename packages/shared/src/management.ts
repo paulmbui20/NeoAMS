@@ -6,6 +6,7 @@ import {
   propertyRoles,
   roomStatuses,
   userRoles,
+  bookingSources,
   paymentMethods,
 } from "./enums";
 import {
@@ -310,6 +311,7 @@ export const UpdateBooking = s.object({
   children: s.optional(int(0, 20)),
   specialRequests: s.optional(text(1, 500)),
   depositRequiredCents: s.optional(int(0, 100_000_000)),
+  source: s.optional(s.enums(bookingSources)),
 });
 
 export const AddBookingGuest = s.object({
