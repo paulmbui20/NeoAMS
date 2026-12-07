@@ -95,6 +95,26 @@
     isActive: boolean;
   };
 
+  type BookingServiceLine = {
+    id: number;
+    name: string;
+    quantity: number;
+    unitPriceCents: number;
+    subtotalCents: number;
+    paidCents: number;
+  };
+
+  type BookingServiceDetail = {
+    services: BookingServiceLine[];
+    balance: {
+      totalChargesCents: number;
+      paidCents: number;
+      refundedCents: number;
+      netPaidCents: number;
+      balanceCents: number;
+    };
+  };
+
   type Guest = {
     id: number;
     firstName: string;
@@ -240,6 +260,18 @@
   });
   let paymentBusy = $state(false);
   let receiptBookingId = $state<number | null>(null);
+
+  // Booking service manager
+  let managingServices = $state<Booking | null>(null);
+  let managedServiceLines = $state<BookingServiceLine[]>([]);
+  let serviceManagerBalance = $state<BookingServiceDetail["balance"] | null>(
+    null,
+  );
+  let serviceManagerLoading = $state(false);
+  let serviceManagerBusy = $state(false);
+  let serviceEditQuantities = $state<Record<number, string>>({});
+  let newServiceId = $state("");
+  let newServiceQuantity = $state("1");
 
   async function load() {
     const propertyId = workspace.currentId;
@@ -853,6 +885,154 @@
     }
   }
 
+  async function openManageServices(booking: Booking) {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    managingServices = booking;
+    serviceManagerLoading = true;
+    managedServiceLines = [];
+    serviceManagerBalance = null;
+    try {
+      const [detail, serviceList] = await Promise.all([
+        api.get<BookingServiceDetail>(
+          `/properties/${propertyId}/bookings/${booking.id}`,
+        ),
+        api.get<{ data: BookingService[] }>(
+          `/properties/${propertyId}/services`,
+        ),
+      ]);
+      availableServices = serviceList.data.filter(
+        (service) => service.isActive,
+      );
+      managedServiceLines = detail.services;
+      serviceManagerBalance = detail.balance;
+      serviceEditQuantities = Object.fromEntries(
+        detail.services.map((line) => [line.id, String(line.quantity)]),
+      );
+      newServiceId = availableServices[0]
+        ? String(availableServices[0].id)
+        : "";
+      newServiceQuantity = "1";
+    } catch (err) {
+      managingServices = null;
+      toast.error(
+        "Could not load booking services",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      serviceManagerLoading = false;
+    }
+  }
+
+  function closeManageServices() {
+    if (serviceManagerBusy) return;
+    managingServices = null;
+  }
+
+  function applyServiceDetail(detail: BookingServiceDetail) {
+    managedServiceLines = detail.services;
+    serviceManagerBalance = detail.balance;
+    serviceEditQuantities = Object.fromEntries(
+      detail.services.map((line) => [line.id, String(line.quantity)]),
+    );
+  }
+
+  async function addBookingService() {
+    if (!managingServices) return;
+    const propertyId = workspace.currentId;
+    const serviceId = Number(newServiceId);
+    const quantity = Number(newServiceQuantity);
+    if (
+      propertyId === null ||
+      !Number.isInteger(serviceId) ||
+      serviceId < 1 ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+    ) {
+      toast.error("Choose a service and enter a quantity from 1 to 100.");
+      return;
+    }
+    serviceManagerBusy = true;
+    try {
+      const detail = await api.post<BookingServiceDetail>(
+        `/properties/${propertyId}/bookings/${managingServices.id}/services`,
+        { serviceId, quantity },
+      );
+      applyServiceDetail(detail);
+      toast.success("Service added", `${managingServices.reference} updated.`);
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not add service",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      serviceManagerBusy = false;
+    }
+  }
+
+  async function updateBookingService(line: BookingServiceLine) {
+    if (!managingServices) return;
+    const propertyId = workspace.currentId;
+    const quantity = Number(serviceEditQuantities[line.id]);
+    if (
+      propertyId === null ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+    ) {
+      toast.error("Enter a whole quantity from 1 to 100.");
+      return;
+    }
+    if (quantity === line.quantity) return;
+    serviceManagerBusy = true;
+    try {
+      const detail = await api.patch<BookingServiceDetail>(
+        `/properties/${propertyId}/bookings/${managingServices.id}/services/${line.id}`,
+        { quantity },
+      );
+      applyServiceDetail(detail);
+      toast.success(
+        "Service updated",
+        `${managingServices.reference} updated.`,
+      );
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not update service",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      serviceManagerBusy = false;
+    }
+  }
+
+  async function removeBookingService(line: BookingServiceLine) {
+    if (!managingServices) return;
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    serviceManagerBusy = true;
+    try {
+      const detail = await api.delete<BookingServiceDetail>(
+        `/properties/${propertyId}/bookings/${managingServices.id}/services/${line.id}`,
+      );
+      applyServiceDetail(detail);
+      toast.success(
+        "Service removed",
+        `${managingServices.reference} updated.`,
+      );
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not remove service",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      serviceManagerBusy = false;
+    }
+  }
+
   async function search(e?: SubmitEvent) {
     e?.preventDefault();
     const params = new URLSearchParams();
@@ -1059,6 +1239,15 @@
               aria-label={`Print receipt for ${booking.reference}`}
             >
               <Receipt class="size-3.5" />
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={() => openManageServices(booking)}
+              title="Manage booking services"
+            >
+              <Plus class="size-3.5" />
+              Services
             </Button>
             {#if booking.balanceCents > 0}
               <Button
@@ -1989,6 +2178,183 @@
           </Button>
         {/if}
       </div>
+    </div>
+  {/snippet}
+</Modal>
+
+<!-- Booking Services Modal -->
+<Modal
+  title="Manage Booking Services"
+  open={managingServices !== null}
+  onclose={closeManageServices}
+  width="max-w-2xl"
+>
+  {#if managingServices}
+    <div class="space-y-4">
+      <div class="rounded-lg bg-surface-muted p-3 text-xs border border-line">
+        <p class="font-medium text-ink">
+          {managingServices.reference} · {managingServices.guestName}
+        </p>
+        {#if serviceManagerBalance}
+          <div class="mt-2 grid grid-cols-3 gap-2">
+            <div>
+              <span class="block text-ink-muted">Total charges</span>
+              <span class="font-medium text-ink">
+                {formatMoney(serviceManagerBalance.totalChargesCents)}
+              </span>
+            </div>
+            <div>
+              <span class="block text-ink-muted">Net paid</span>
+              <span class="font-medium text-ink">
+                {formatMoney(serviceManagerBalance.netPaidCents)}
+              </span>
+            </div>
+            <div>
+              <span class="block text-ink-muted">Balance</span>
+              <span class="font-medium text-ink">
+                {formatMoney(serviceManagerBalance.balanceCents)}
+              </span>
+            </div>
+          </div>
+        {/if}
+      </div>
+
+      {#if serviceManagerLoading}
+        <p class="py-6 text-center text-sm text-ink-muted">
+          Loading booking services…
+        </p>
+      {:else}
+        <section class="space-y-3">
+          <h3 class="text-sm font-semibold text-ink">Current services</h3>
+          {#if managedServiceLines.length === 0}
+            <p class="rounded-lg border border-line p-3 text-sm text-ink-muted">
+              No services have been added to this booking.
+            </p>
+          {:else}
+            <div class="divide-y divide-line rounded-lg border border-line">
+              {#each managedServiceLines as line (line.id)}
+                <div
+                  class="space-y-2 p-3 sm:flex sm:items-center sm:justify-between sm:gap-4 sm:space-y-0"
+                >
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium text-ink">
+                      {line.name}
+                    </p>
+                    <p class="mt-0.5 text-xs text-ink-muted">
+                      {formatMoney(line.unitPriceCents)} each · Subtotal
+                      {formatMoney(line.subtotalCents)}
+                    </p>
+                    {#if line.paidCents > 0}
+                      <p class="mt-1 text-xs text-error">
+                        {formatMoney(line.paidCents)} paid. Issue a refund before
+                        changing or removing this service.
+                      </p>
+                    {/if}
+                  </div>
+                  <div class="flex items-end gap-2">
+                    <Field label="Quantity">
+                      {#snippet children({ id, describedBy })}
+                        <Input
+                          {id}
+                          {describedBy}
+                          type="number"
+                          min="1"
+                          max="100"
+                          bind:value={serviceEditQuantities[line.id]}
+                          disabled={line.paidCents > 0 || serviceManagerBusy}
+                        />
+                      {/snippet}
+                    </Field>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onclick={() => updateBookingService(line)}
+                      disabled={line.paidCents > 0 ||
+                        serviceManagerBusy ||
+                        Number(serviceEditQuantities[line.id]) ===
+                          line.quantity}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onclick={() => removeBookingService(line)}
+                      disabled={line.paidCents > 0 || serviceManagerBusy}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="space-y-3 border-t border-line pt-4">
+          <h3 class="text-sm font-semibold text-ink">Add a service</h3>
+          {#if availableServices.length === 0}
+            <p class="text-sm text-ink-muted">
+              No active services are available. Add one in the service catalog
+              first.
+            </p>
+          {:else}
+            <div class="grid gap-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
+              <Field label="Service">
+                {#snippet children({ id, describedBy })}
+                  <Select
+                    {id}
+                    {describedBy}
+                    bind:value={newServiceId}
+                    options={availableServices.map((service) => ({
+                      value: String(service.id),
+                      label: `${service.name} · ${formatMoney(service.priceCents)}`,
+                    }))}
+                  />
+                {/snippet}
+              </Field>
+              <Field label="Quantity">
+                {#snippet children({ id, describedBy })}
+                  <Input
+                    {id}
+                    {describedBy}
+                    type="number"
+                    min="1"
+                    max="100"
+                    bind:value={newServiceQuantity}
+                    disabled={serviceManagerBusy}
+                  />
+                {/snippet}
+              </Field>
+              <Button
+                onclick={addBookingService}
+                loading={serviceManagerBusy}
+                disabled={serviceManagerBusy}
+              >
+                <Plus class="size-4" />
+                Add service
+              </Button>
+            </div>
+          {/if}
+          <p class="text-xs text-ink-muted">
+            Paid amounts are applied to room charges first, then services in the
+            order they were added. Paid service lines require a refund before
+            they can be changed or removed.
+          </p>
+        </section>
+      {/if}
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    <div class="flex justify-end">
+      <Button
+        variant="secondary"
+        onclick={closeManageServices}
+        disabled={serviceManagerBusy}
+      >
+        Done
+      </Button>
     </div>
   {/snippet}
 </Modal>

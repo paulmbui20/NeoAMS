@@ -130,6 +130,60 @@ export const createBookingService = ({
     return row;
   };
 
+  const serviceLinesWithPaidAmounts = (
+    c: Conn,
+    bookingId: number,
+    roomChargesCents: number,
+    netPaidCents: number,
+  ) => {
+    let remainingServicePaymentCents = Math.max(
+      0,
+      netPaidCents - roomChargesCents,
+    );
+    return c
+      .select({
+        id: serviceBookings.id,
+        name: services.name,
+        quantity: serviceBookings.quantity,
+        unitPriceCents: serviceBookings.unitPriceCents,
+        subtotalCents: serviceBookings.subtotalCents,
+      })
+      .from(serviceBookings)
+      .innerJoin(services, eq(services.id, serviceBookings.serviceId))
+      .where(eq(serviceBookings.bookingId, bookingId))
+      .orderBy(asc(serviceBookings.id))
+      .all()
+      .map((line) => {
+        const paidCents = Math.min(
+          line.subtotalCents,
+          remainingServicePaymentCents,
+        );
+        remainingServicePaymentCents -= paidCents;
+        return { ...line, paidCents };
+      });
+  };
+
+  const assertServiceLineUnpaid = (
+    c: Conn,
+    booking: BookingRow,
+    lineId: number,
+  ) => {
+    const balance = billing.balance(c, booking.id);
+    const line = serviceLinesWithPaidAmounts(
+      c,
+      booking.id,
+      booking.totalCostCents,
+      balance.netPaidCents,
+    ).find((serviceLine) => serviceLine.id === lineId);
+    if (!line) throw new NotFoundError("Service line");
+    if (line.paidCents > 0) {
+      throw new ConflictError(
+        "SERVICE_ALREADY_PAID",
+        "This service has been paid for. Issue a refund before changing or removing it.",
+      );
+    }
+  };
+
   const loadForGuest = (c: Conn, access: GuestAccess) => {
     const row = c
       .select({
@@ -172,6 +226,7 @@ export const createBookingService = ({
       .where(and(eq(bookings.id, bookingId), eq(rooms.propertyId, propertyId)))
       .get();
     if (!row) throw new NotFoundError("Booking");
+    const balance = billing.balance(c, bookingId);
     return {
       ...row,
       additionalGuests: c
@@ -185,25 +240,19 @@ export const createBookingService = ({
         .innerJoin(guests, eq(guests.id, additionalGuests.guestId))
         .where(eq(additionalGuests.bookingId, bookingId))
         .all(),
-      services: c
-        .select({
-          id: serviceBookings.id,
-          name: services.name,
-          quantity: serviceBookings.quantity,
-          unitPriceCents: serviceBookings.unitPriceCents,
-          subtotalCents: serviceBookings.subtotalCents,
-        })
-        .from(serviceBookings)
-        .innerJoin(services, eq(services.id, serviceBookings.serviceId))
-        .where(eq(serviceBookings.bookingId, bookingId))
-        .all(),
+      services: serviceLinesWithPaidAmounts(
+        c,
+        bookingId,
+        row.booking.totalCostCents,
+        balance.netPaidCents,
+      ),
       payments: c
         .select()
         .from(payments)
         .where(eq(payments.bookingId, bookingId))
         .orderBy(asc(payments.id))
         .all(),
-      balance: billing.balance(c, bookingId),
+      balance,
     };
   };
 
@@ -859,7 +908,16 @@ export const createBookingService = ({
       actor: Actor,
     ) {
       return db.transaction((tx) => {
-        loadScoped(tx, propertyId, bookingId);
+        const { booking } = loadScoped(tx, propertyId, bookingId);
+        if (
+          booking.status === "checked_out" ||
+          booking.status === "cancelled"
+        ) {
+          throw new InvalidStateError(
+            "BOOKING_CLOSED",
+            "A closed booking cannot be changed",
+          );
+        }
         const row = tx
           .select()
           .from(serviceBookings)
@@ -871,6 +929,7 @@ export const createBookingService = ({
           )
           .get();
         if (!row) throw new NotFoundError("Service line");
+        assertServiceLineUnpaid(tx, booking, lineId);
         tx.delete(serviceBookings).where(eq(serviceBookings.id, lineId)).run();
         audit.log(tx, {
           actor,
@@ -879,6 +938,57 @@ export const createBookingService = ({
           entity: "booking",
           entityId: bookingId,
           before: { lineId, subtotalCents: row.subtotalCents },
+        });
+        return getDetail(tx, propertyId, bookingId);
+      });
+    },
+
+    /** Update the quantity of an unpaid service line. */
+    updateService(
+      propertyId: number,
+      bookingId: number,
+      lineId: number,
+      input: { quantity: number },
+      actor: Actor,
+    ) {
+      return db.transaction((tx) => {
+        const { booking } = loadScoped(tx, propertyId, bookingId);
+        if (
+          booking.status === "checked_out" ||
+          booking.status === "cancelled"
+        ) {
+          throw new InvalidStateError(
+            "BOOKING_CLOSED",
+            "A closed booking cannot be changed",
+          );
+        }
+        const row = tx
+          .select()
+          .from(serviceBookings)
+          .where(
+            and(
+              eq(serviceBookings.id, lineId),
+              eq(serviceBookings.bookingId, bookingId),
+            ),
+          )
+          .get();
+        if (!row) throw new NotFoundError("Service line");
+        assertServiceLineUnpaid(tx, booking, lineId);
+        tx.update(serviceBookings)
+          .set({
+            quantity: input.quantity,
+            subtotalCents: input.quantity * row.unitPriceCents,
+          })
+          .where(eq(serviceBookings.id, lineId))
+          .run();
+        audit.log(tx, {
+          actor,
+          propertyId,
+          action: "booking.service_updated",
+          entity: "booking",
+          entityId: bookingId,
+          before: { lineId, quantity: row.quantity },
+          after: { lineId, quantity: input.quantity },
         });
         return getDetail(tx, propertyId, bookingId);
       });
