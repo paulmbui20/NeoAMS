@@ -184,6 +184,44 @@ export const createBookingService = ({
     }
   };
 
+  const assertServiceCorrectionAllowed = (c: Conn, booking: BookingRow) => {
+    if (booking.status === "cancelled") {
+      throw new InvalidStateError(
+        "BOOKING_CLOSED",
+        "A closed booking cannot be changed",
+      );
+    }
+    if (booking.status === "checked_out") {
+      const balance = billing.balance(c, booking.id);
+      if (balance.refundedCents === 0) {
+        throw new InvalidStateError(
+          "BOOKING_CLOSED",
+          "A closed booking cannot be changed",
+        );
+      }
+    }
+  };
+
+  const assertPendingProofsFitBalance = (
+    c: Conn,
+    bookingId: number,
+    balanceAfterChangeCents: number,
+  ) => {
+    const pendingCents = c
+      .select({ n: sql<number>`coalesce(sum(${payments.amountCents}), 0)` })
+      .from(payments)
+      .where(
+        and(eq(payments.bookingId, bookingId), eq(payments.status, "pending")),
+      )
+      .get()!.n;
+    if (pendingCents > Math.max(0, balanceAfterChangeCents)) {
+      throw new ConflictError(
+        "PAYMENT_EXCEEDS_BALANCE",
+        "The service change would leave less balance than pending payment proofs",
+      );
+    }
+  };
+
   const loadForGuest = (c: Conn, access: GuestAccess) => {
     const row = c
       .select({
@@ -909,15 +947,7 @@ export const createBookingService = ({
     ) {
       return db.transaction((tx) => {
         const { booking } = loadScoped(tx, propertyId, bookingId);
-        if (
-          booking.status === "checked_out" ||
-          booking.status === "cancelled"
-        ) {
-          throw new InvalidStateError(
-            "BOOKING_CLOSED",
-            "A closed booking cannot be changed",
-          );
-        }
+        assertServiceCorrectionAllowed(tx, booking);
         const row = tx
           .select()
           .from(serviceBookings)
@@ -953,15 +983,7 @@ export const createBookingService = ({
     ) {
       return db.transaction((tx) => {
         const { booking } = loadScoped(tx, propertyId, bookingId);
-        if (
-          booking.status === "checked_out" ||
-          booking.status === "cancelled"
-        ) {
-          throw new InvalidStateError(
-            "BOOKING_CLOSED",
-            "A closed booking cannot be changed",
-          );
-        }
+        assertServiceCorrectionAllowed(tx, booking);
         const row = tx
           .select()
           .from(serviceBookings)
@@ -974,6 +996,16 @@ export const createBookingService = ({
           .get();
         if (!row) throw new NotFoundError("Service line");
         assertServiceLineUnpaid(tx, booking, lineId);
+        const balance = billing.balance(tx, bookingId);
+        const reductionCents = Math.max(
+          0,
+          row.subtotalCents - input.quantity * row.unitPriceCents,
+        );
+        assertPendingProofsFitBalance(
+          tx,
+          bookingId,
+          balance.balanceCents - reductionCents,
+        );
         tx.update(serviceBookings)
           .set({
             quantity: input.quantity,

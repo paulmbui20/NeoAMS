@@ -269,6 +269,7 @@
   );
   let serviceManagerLoading = $state(false);
   let serviceManagerBusy = $state(false);
+  let serviceManagerRequestToken = 0;
   let serviceEditQuantities = $state<Record<number, string>>({});
   let newServiceId = $state("");
   let newServiceQuantity = $state("1");
@@ -888,6 +889,7 @@
   async function openManageServices(booking: Booking) {
     const propertyId = workspace.currentId;
     if (propertyId === null) return;
+    const requestToken = ++serviceManagerRequestToken;
     managingServices = booking;
     serviceManagerLoading = true;
     managedServiceLines = [];
@@ -901,6 +903,7 @@
           `/properties/${propertyId}/services`,
         ),
       ]);
+      if (requestToken !== serviceManagerRequestToken) return;
       availableServices = serviceList.data.filter(
         (service) => service.isActive,
       );
@@ -914,18 +917,22 @@
         : "";
       newServiceQuantity = "1";
     } catch (err) {
+      if (requestToken !== serviceManagerRequestToken) return;
       managingServices = null;
       toast.error(
         "Could not load booking services",
         err instanceof ApiError ? err.message : "Please try again.",
       );
     } finally {
-      serviceManagerLoading = false;
+      if (requestToken === serviceManagerRequestToken) {
+        serviceManagerLoading = false;
+      }
     }
   }
 
   function closeManageServices() {
     if (serviceManagerBusy) return;
+    serviceManagerRequestToken++;
     managingServices = null;
   }
 
