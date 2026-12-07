@@ -42,6 +42,7 @@ import {
   rooms,
   serviceBookings,
   services,
+  towns,
 } from "../db/schema";
 import type {
   ProofInput,
@@ -138,12 +139,14 @@ export const createBookingService = ({
         room: rooms,
         roomType: roomTypes,
         property: properties,
+        town: towns.name,
       })
       .from(bookings)
       .innerJoin(guests, eq(guests.id, bookings.guestId))
       .innerJoin(rooms, eq(rooms.id, bookings.roomId))
       .innerJoin(roomTypes, eq(roomTypes.id, rooms.roomTypeId))
       .innerJoin(properties, eq(properties.id, rooms.propertyId))
+      .innerJoin(towns, eq(towns.id, properties.townId))
       .where(eq(bookings.bookingReferenceCode, normalizeCode(access.reference)))
       .get();
     const ok =
@@ -219,7 +222,7 @@ export const createBookingService = ({
         name: property.name,
         slug: property.slug,
         phone: property.phone,
-        town: property.town,
+        town: row.town,
         address: property.address,
       },
       roomType: roomType.name,

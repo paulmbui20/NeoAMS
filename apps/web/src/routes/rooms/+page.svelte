@@ -19,6 +19,7 @@
   import Field from "$lib/components/ui/Field.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import SearchField from "$lib/components/ui/SearchField.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
@@ -580,16 +581,18 @@
 
       <Field label="Room Category" error={roomErrors.roomTypeId} required>
         {#snippet children({ id, describedBy, invalid })}
-          <Select
+          <SearchableSelect
             {id}
             {describedBy}
             required
             error={invalid ? roomErrors.roomTypeId : null}
             bind:value={roomForm.roomTypeId}
-            options={[
-              { value: "", label: "Select a category…" },
-              ...roomTypes.map((t) => ({ value: String(t.id), label: t.name })),
-            ]}
+            placeholder="Select a category…"
+            searchPlaceholder="Search room categories…"
+            options={roomTypes.map((t) => ({
+              value: String(t.id),
+              label: t.name,
+            }))}
             onchange={saveRoomProgress}
           />
         {/snippet}
@@ -713,12 +716,14 @@
 
       <Field label="Room Category" error={editRoomErrors.roomTypeId} required>
         {#snippet children({ id, describedBy, invalid })}
-          <Select
+          <SearchableSelect
             {id}
             {describedBy}
             required
             error={invalid ? editRoomErrors.roomTypeId : null}
             bind:value={editRoomForm.roomTypeId}
+            placeholder="Select a category…"
+            searchPlaceholder="Search room categories…"
             options={roomTypes.map((t) => ({
               value: String(t.id),
               label: t.name,

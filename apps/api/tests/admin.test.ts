@@ -6,6 +6,7 @@ import {
   assignStaff,
   createTestCtx,
   createUser,
+  seedLocation,
   seedProperty,
   signIn,
   type TestCtx,
@@ -37,14 +38,15 @@ describe("admin area", () => {
   /* ------------------------------------------------------------ properties */
 
   it("creates a property with its first owner", async () => {
+    const { county, town } = seedLocation(ctx, "Nakuru", "Naivasha");
     const res = await ctx.app.inject({
       method: "POST",
       url: "/api/v1/admin/properties",
       headers: { cookie, "content-type": "application/json" },
       payload: {
         name: "Riverstone Lodge",
-        county: "Nakuru",
-        town: "Naivasha",
+        countyId: county.id,
+        townId: town.id,
         owner: {
           name: "Owner One",
           email: "owner1@example.com",
@@ -56,6 +58,8 @@ describe("admin area", () => {
     const body = res.json();
     expect(body.name).toBe("Riverstone Lodge");
     expect(body.slug).toBe("riverstone-lodge");
+    expect(body.county).toBe("Nakuru");
+    expect(body.town).toBe("Naivasha");
 
     // The owner is on the roster.
     const roster = ctx.db
@@ -76,6 +80,7 @@ describe("admin area", () => {
   });
 
   it("attaches an existing user as the owner", async () => {
+    const { county, town } = seedLocation(ctx, "Kiambu", "Limuru");
     const existing = await createUser(ctx, {
       email: "existing-owner@example.com",
       password: "Test1234#!",
@@ -86,8 +91,8 @@ describe("admin area", () => {
       headers: { cookie, "content-type": "application/json" },
       payload: {
         name: "Hillside Inn",
-        county: "Kiambu",
-        town: "Limuru",
+        countyId: county.id,
+        townId: town.id,
         owner: { userId: existing.id },
       },
     });
@@ -101,14 +106,15 @@ describe("admin area", () => {
   });
 
   it("gives a duplicate name a distinct slug", async () => {
+    const { county, town } = seedLocation(ctx, "Nakuru", "Naivasha");
     const res = await ctx.app.inject({
       method: "POST",
       url: "/api/v1/admin/properties",
       headers: { cookie, "content-type": "application/json" },
       payload: {
         name: "Riverstone Lodge",
-        county: "Nakuru",
-        town: "Naivasha",
+        countyId: county.id,
+        townId: town.id,
         owner: { userId: "someone" },
       },
     });
@@ -257,10 +263,123 @@ describe("admin area", () => {
       method: "POST",
       url: "/api/v1/admin/properties",
       headers: { cookie, "content-type": "application/json" },
-      payload: { name: "No County", town: "Somewhere" },
+      payload: { name: "No County", townId: 1 },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("rejects a property when the town does not belong to the county", async () => {
+    const nakuru = seedLocation(ctx, "Nakuru", "Naivasha");
+    const kiambu = seedLocation(ctx, "Kiambu", "Limuru");
+    const existing = await createUser(ctx, {
+      email: "mismatch-owner@example.com",
+      password: "Test1234#!",
+    });
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/admin/properties",
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        name: "Mismatch Lodge",
+        countyId: nakuru.county.id,
+        townId: kiambu.town.id,
+        owner: { userId: existing.id },
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("TOWN_COUNTY_MISMATCH");
+  });
+
+  it("filters properties by countyId and townId", async () => {
+    const kiambu = seedLocation(ctx, "Kiambu", "Limuru");
+    const res = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/admin/properties?countyId=${kiambu.county.id}&townId=${kiambu.town.id}`,
+      headers: { cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data.length).toBeGreaterThanOrEqual(1);
+    for (const p of body.data) {
+      expect(p.countyId).toBe(kiambu.county.id);
+      expect(p.townId).toBe(kiambu.town.id);
+    }
+  });
+
+  it("manages counties and towns with unique slugs and admin-only access", async () => {
+    const regularUser = await createUser(ctx, {
+      email: "non-admin-loc@example.com",
+      password: "Test1234#!",
+    });
+    const userCookie = await signIn(ctx, "non-admin-loc@example.com");
+    expect(regularUser.role).toBe("user");
+
+    const forbidden = await ctx.app.inject({
+      method: "GET",
+      url: "/api/v1/admin/counties",
+      headers: { cookie: userCookie },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const c1 = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/admin/counties",
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        name: "Laikipia",
+        description: "Highland wildlife county",
+        image: "/uploads/laikipia.jpg",
+      },
+    });
+    expect(c1.statusCode).toBe(201);
+    expect(c1.json().slug).toBe("laikipia");
+
+    const c2 = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/admin/counties",
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Laikipia" },
+    });
+    expect(c2.statusCode).toBe(201);
+    expect(c2.json().slug).toBe("laikipia-1");
+
+    const t1 = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/admin/towns",
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        countyId: c1.json().id,
+        name: "Nanyuki",
+        description: "Gateway to Mount Kenya",
+      },
+    });
+    expect(t1.statusCode).toBe(201);
+    expect(t1.json().slug).toBe("nanyuki");
+    expect(t1.json().countyId).toBe(c1.json().id);
+
+    // Cannot delete county while it still has towns
+    const delConflict = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/counties/${c1.json().id}`,
+      headers: { cookie },
+    });
+    expect(delConflict.statusCode).toBe(409);
+
+    // Delete town then county
+    const delTown = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/towns/${t1.json().id}`,
+      headers: { cookie },
+    });
+    expect(delTown.statusCode).toBe(200);
+
+    const delCounty = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/counties/${c1.json().id}`,
+      headers: { cookie },
+    });
+    expect(delCounty.statusCode).toBe(200);
   });
 
   it("lets admins assign, promote, and remove owners without crossing properties or orphaning one", async () => {

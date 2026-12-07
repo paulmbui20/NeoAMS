@@ -1,4 +1,5 @@
 export * from "./auth";
+export * from "./locations";
 export * from "./properties";
 export * from "./rooms";
 export * from "./guests";

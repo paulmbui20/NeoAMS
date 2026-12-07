@@ -23,6 +23,11 @@ const PublicPropertyListQuery = s.type({
   country: queryText,
   county: queryText,
   town: queryText,
+  city: queryText,
+});
+
+const PublicTownListQuery = s.type({
+  county: queryText,
 });
 
 const nullableStringSchema = {
@@ -68,6 +73,107 @@ export const publicPropertyRoutes =
   ({ services: { publicListings } }: RouteDeps): FastifyPluginAsync =>
   async (app) => {
     app.get(
+      "/counties",
+      {
+        config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+        schema: {
+          tags: ["Public"],
+          summary: "List counties for public location filtering",
+          response: {
+            200: {
+              type: "object",
+              required: ["data"],
+              properties: {
+                data: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["id", "name", "slug", "image", "description"],
+                    properties: {
+                      id: { type: "integer" },
+                      name: { type: "string" },
+                      slug: { type: "string" },
+                      image: nullableStringSchema,
+                      description: nullableStringSchema,
+                    },
+                  },
+                },
+              },
+            },
+            429: errorSchema,
+          },
+        },
+      },
+      async (_req, reply) => {
+        reply.headers(cacheHeaders);
+        return publicListings.listCounties();
+      },
+    );
+
+    app.get(
+      "/towns",
+      {
+        config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+        schema: {
+          tags: ["Public"],
+          summary: "List towns for public location filtering",
+          querystring: {
+            type: "object",
+            properties: {
+              county: {
+                type: "string",
+                minLength: 1,
+                maxLength: 100,
+                description: "Filter towns by county slug or name.",
+              },
+            },
+          },
+          response: {
+            200: {
+              type: "object",
+              required: ["data"],
+              properties: {
+                data: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: [
+                      "id",
+                      "countyId",
+                      "countyName",
+                      "countySlug",
+                      "name",
+                      "slug",
+                      "image",
+                      "description",
+                    ],
+                    properties: {
+                      id: { type: "integer" },
+                      countyId: { type: "integer" },
+                      countyName: { type: "string" },
+                      countySlug: { type: "string" },
+                      name: { type: "string" },
+                      slug: { type: "string" },
+                      image: nullableStringSchema,
+                      description: nullableStringSchema,
+                    },
+                  },
+                },
+              },
+            },
+            400: errorSchema,
+            429: errorSchema,
+          },
+        },
+      },
+      async (req, reply) => {
+        reply.headers(cacheHeaders);
+        const { county } = parse(PublicTownListQuery, req.query);
+        return publicListings.listTowns(county);
+      },
+    );
+
+    app.get(
       "/properties",
       {
         config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
@@ -102,13 +208,19 @@ export const publicPropertyRoutes =
                 type: "string",
                 minLength: 1,
                 maxLength: 100,
-                description: "Exact county filter.",
+                description: "County name or slug filter.",
               },
               town: {
                 type: "string",
                 minLength: 1,
                 maxLength: 100,
-                description: "Exact town filter.",
+                description: "Town name or slug filter.",
+              },
+              city: {
+                type: "string",
+                minLength: 1,
+                maxLength: 100,
+                description: "Alias for town name or slug filter.",
               },
             },
           },
@@ -139,6 +251,8 @@ export const publicPropertyRoutes =
                           country: { type: "string" },
                           county: { type: "string" },
                           town: { type: "string" },
+                          countySlug: { type: "string" },
+                          townSlug: { type: "string" },
                         },
                       },
                       coverImage: {
@@ -228,6 +342,8 @@ export const publicPropertyRoutes =
                     country: { type: "string" },
                     county: { type: "string" },
                     town: { type: "string" },
+                    countySlug: { type: "string" },
+                    townSlug: { type: "string" },
                   },
                 },
                 checkInTime: { type: "string", example: "14:00" },

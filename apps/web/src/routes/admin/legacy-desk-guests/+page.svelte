@@ -12,7 +12,7 @@
   import SearchField from "$lib/components/ui/SearchField.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
-  import Select from "$lib/components/ui/Select.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
   import { formatDate } from "$lib/ui/status";
   import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-svelte";
@@ -250,12 +250,14 @@
             Property for {guest.firstName}
             {guest.lastName}
           </label>
-          <Select
+          <SearchableSelect
             id={`legacy-guest-property-${guest.id}`}
             value={selectedProperties[guest.id] ?? ""}
             options={propertyOptions}
             placeholder="Choose property"
+            searchPlaceholder="Search properties…"
             disabled={assigningId === guest.id}
+            class="flex-1"
             onchange={(value) => (selectedProperties[guest.id] = value)}
           />
           <Button

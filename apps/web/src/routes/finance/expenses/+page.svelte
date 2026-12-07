@@ -17,6 +17,7 @@
   import Input from "$lib/components/ui/Input.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
   import SearchField from "$lib/components/ui/SearchField.svelte";
+  import SearchableSelect from "$lib/components/ui/SearchableSelect.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Table from "$lib/components/ui/Table.svelte";
   import { toast } from "$lib/components/ui/toast.svelte";
@@ -547,10 +548,13 @@
   >
     <Field label="Category" error={expenseErrors.categoryId} required>
       {#snippet children({ id, describedBy, invalid })}
-        <Select
+        <SearchableSelect
           {id}
           {describedBy}
+          required
           bind:value={expenseForm.categoryId}
+          placeholder="Select category…"
+          searchPlaceholder="Search categories…"
           options={expenseCategories.map((c) => ({
             value: String(c.id),
             label: c.name,
@@ -674,10 +678,13 @@
   >
     <Field label="Category" required>
       {#snippet children({ id, describedBy })}
-        <Select
+        <SearchableSelect
           {id}
           {describedBy}
+          required
           bind:value={editExpenseForm.categoryId}
+          placeholder="Select category…"
+          searchPlaceholder="Search categories…"
           options={expenseCategories.map((c) => ({
             value: String(c.id),
             label: c.name,

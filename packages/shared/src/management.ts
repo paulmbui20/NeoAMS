@@ -33,13 +33,61 @@ export const Url = s.pattern(s.string(), /^\/[^\s]*$/);
 
 /* ------------------------------------------------------------------ admin */
 
+export const CreateCounty = s.object({
+  name: text(1, 60),
+  image: s.optional(s.nullable(text(1, 500))),
+  description: s.optional(s.nullable(text(1, 1000))),
+});
+
+export const UpdateCounty = s.partial(
+  s.object({
+    name: text(1, 60),
+    image: s.nullable(text(1, 500)),
+    description: s.nullable(text(1, 1000)),
+  }),
+);
+
+export const CountyQuery = s.type({
+  q: s.optional(text(1, 60)),
+  ...pageShape,
+});
+
+export const CreateTown = s.object({
+  countyId: Id,
+  name: text(1, 60),
+  image: s.optional(s.nullable(text(1, 500))),
+  description: s.optional(s.nullable(text(1, 1000))),
+});
+
+export const UpdateTown = s.partial(
+  s.object({
+    countyId: Id,
+    name: text(1, 60),
+    image: s.nullable(text(1, 500)),
+    description: s.nullable(text(1, 1000)),
+  }),
+);
+
+export const TownQuery = s.type({
+  q: s.optional(text(1, 60)),
+  countyId: s.optional(Id),
+  ...pageShape,
+});
+
+export const AdminPropertyQuery = s.type({
+  q: s.optional(text(1, 60)),
+  countyId: s.optional(Id),
+  townId: s.optional(Id),
+  ...pageShape,
+});
+
 export const CreateProperty = s.object({
   name: text(1, 120),
   slug: s.optional(Slug),
   description: s.optional(text(1, 1000)),
   country: s.optional(text(2, 60)),
-  county: text(1, 60),
-  town: text(1, 60),
+  countyId: Id,
+  townId: Id,
   address: s.optional(text(1, 200)),
   phone: s.optional(Phone),
   email: s.optional(Email),
@@ -62,8 +110,8 @@ export const UpdateProperty = s.partial(
     name: text(1, 120),
     description: s.optional(text(1, 1000)),
     country: text(2, 60),
-    county: text(1, 60),
-    town: text(1, 60),
+    countyId: Id,
+    townId: Id,
     address: s.optional(text(1, 200)),
     phone: s.optional(Phone),
     email: s.optional(Email),
@@ -113,8 +161,8 @@ export const UpdatePropertySettings = s.partial(
     name: text(1, 120),
     description: s.optional(text(1, 1000)),
     country: text(2, 60),
-    county: text(1, 60),
-    town: text(1, 60),
+    countyId: Id,
+    townId: Id,
     address: s.optional(text(1, 200)),
     phone: s.optional(Phone),
     email: s.optional(Email),

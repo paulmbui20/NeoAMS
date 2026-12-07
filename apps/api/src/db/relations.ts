@@ -15,7 +15,27 @@ export const relations = defineRelations(schema, (r) => ({
   session: { user: r.one.user({ from: r.session.userId, to: r.user.id }) },
   account: { user: r.one.user({ from: r.account.userId, to: r.user.id }) },
 
+  counties: {
+    towns: r.many.towns(),
+    properties: r.many.properties(),
+  },
+  towns: {
+    county: r.one.counties({
+      from: r.towns.countyId,
+      to: r.counties.id,
+    }),
+    properties: r.many.properties(),
+  },
+
   properties: {
+    county: r.one.counties({
+      from: r.properties.countyId,
+      to: r.counties.id,
+    }),
+    town: r.one.towns({
+      from: r.properties.townId,
+      to: r.towns.id,
+    }),
     staff: r.many.propertyStaff(),
     images: r.many.propertyImages(),
     uploads: r.many.propertyUploads(),

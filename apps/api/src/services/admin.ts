@@ -1,20 +1,34 @@
 // src/services/admin.ts
 // Global administration: properties and user accounts.
 // The god account (global admin) is the only role that reaches these.
-import { and, desc, eq, isNull, like, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  isNull,
+  like,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   ConflictError,
   ForbiddenError,
   InvalidStateError,
   NotFoundError,
+  ValidationError,
 } from "../core/errors";
 import type { Db } from "../db";
 import {
   additionalGuests,
   bookings,
+  counties,
   guests,
   properties,
   propertyStaff,
+  towns,
+  user,
 } from "../db/schema";
 import type { UserRole } from "@neoams/shared";
 import type { UsersService } from "./users";
@@ -26,10 +40,57 @@ export const createAdminService = ({
   db: Db;
   users: UsersService;
 }) => {
-  const listProperties = (query: { limit: number; offset: number }) => {
+  const propertySelect = {
+    id: properties.id,
+    name: properties.name,
+    slug: properties.slug,
+    description: properties.description,
+    country: properties.country,
+    countyId: properties.countyId,
+    townId: properties.townId,
+    county: counties.name,
+    town: towns.name,
+    countySlug: counties.slug,
+    townSlug: towns.slug,
+    address: properties.address,
+    phone: properties.phone,
+    email: properties.email,
+    latitude: properties.latitude,
+    longitude: properties.longitude,
+    isActive: properties.isActive,
+    checkInTime: properties.checkInTime,
+    checkOutTime: properties.checkOutTime,
+    depositPercent: properties.depositPercent,
+    createdAt: properties.createdAt,
+    updatedAt: properties.updatedAt,
+  };
+
+  const listProperties = (query: {
+    limit: number;
+    offset: number;
+    countyId?: number;
+    townId?: number;
+    q?: string;
+  }) => {
+    const pattern = query.q ? `%${query.q}%` : undefined;
+    const where = and(
+      query.countyId ? eq(properties.countyId, query.countyId) : undefined,
+      query.townId ? eq(properties.townId, query.townId) : undefined,
+      pattern
+        ? or(
+            like(properties.name, pattern),
+            like(properties.slug, pattern),
+            like(counties.name, pattern),
+            like(towns.name, pattern),
+          )
+        : undefined,
+    );
     const rows = db
-      .select()
+      .select(propertySelect)
       .from(properties)
+      .innerJoin(counties, eq(counties.id, properties.countyId))
+      .innerJoin(towns, eq(towns.id, properties.townId))
+      .where(where)
       .orderBy(desc(properties.createdAt))
       .limit(query.limit)
       .offset(query.offset)
@@ -38,6 +99,9 @@ export const createAdminService = ({
       db
         .select({ c: sql<number>`count(*)` })
         .from(properties)
+        .innerJoin(counties, eq(counties.id, properties.countyId))
+        .innerJoin(towns, eq(towns.id, properties.townId))
+        .where(where)
         .get()?.c ?? 0;
     return {
       data: rows,
@@ -47,8 +111,10 @@ export const createAdminService = ({
 
   const getProperty = (id: number) => {
     const property = db
-      .select()
+      .select(propertySelect)
       .from(properties)
+      .innerJoin(counties, eq(counties.id, properties.countyId))
+      .innerJoin(towns, eq(towns.id, properties.townId))
       .where(eq(properties.id, id))
       .get();
     if (!property) throw new NotFoundError("Property");
@@ -62,15 +128,41 @@ export const createAdminService = ({
       .replace(/^-+|-+$/g, "")
       .slice(0, 100);
 
-  const uniqueSlug = (base: string) => {
-    let candidate = base;
+  const uniqueSlug = (
+    table: typeof properties | typeof counties | typeof towns,
+    base: string,
+    fallback = "item",
+  ) => {
+    const root = base || fallback;
+    let candidate = root;
     let n = 1;
-    while (
-      db.select().from(properties).where(eq(properties.slug, candidate)).get()
-    ) {
-      candidate = `${base}-${n++}`;
+    while (db.select().from(table).where(eq(table.slug, candidate)).get()) {
+      candidate = `${root}-${n++}`;
     }
     return candidate;
+  };
+
+  const assertLocationPair = (
+    countyId: number,
+    townId: number,
+    conn: Pick<Db, "select"> = db,
+  ) => {
+    const county = conn
+      .select()
+      .from(counties)
+      .where(eq(counties.id, countyId))
+      .get();
+    if (!county) throw new NotFoundError("County");
+    const town = conn.select().from(towns).where(eq(towns.id, townId)).get();
+    if (!town) throw new NotFoundError("Town");
+    if (town.countyId !== county.id) {
+      throw new ValidationError(
+        "Selected town does not belong to the selected county",
+        undefined,
+        "TOWN_COUNTY_MISMATCH",
+      );
+    }
+    return { county, town };
   };
 
   /**
@@ -82,8 +174,8 @@ export const createAdminService = ({
     slug?: string;
     description?: string;
     country?: string;
-    county: string;
-    town: string;
+    countyId: number;
+    townId: number;
     address?: string;
     phone?: string;
     email?: string;
@@ -94,6 +186,9 @@ export const createAdminService = ({
       | { userId: string }
       | { name: string; email: string; tempPassword: string };
   }) => {
+    assertLocationPair(input.countyId, input.townId);
+
+    const createdNewOwner = !("userId" in input.owner);
     const ownerUserId =
       "userId" in input.owner
         ? input.owner.userId
@@ -110,41 +205,331 @@ export const createAdminService = ({
     const ownerExists = users.findById(ownerUserId);
     if (!ownerExists) throw new NotFoundError("User");
 
-    return db.transaction((tx) => {
-      const property = tx
-        .insert(properties)
-        .values({
-          name: input.name,
-          slug: uniqueSlug(input.slug ?? slugify(input.name)),
-          description: input.description ?? null,
-          country: input.country ?? "kenya",
-          county: input.county,
-          town: input.town,
-          address: input.address ?? null,
-          phone: input.phone ?? null,
-          email: input.email ?? null,
-          checkInTime: input.checkInTime ?? "19:00",
-          checkOutTime: input.checkOutTime ?? "10:00",
-          depositPercent: input.depositPercent ?? 30,
-        })
-        .returning()
-        .get();
+    let createdId: number;
+    try {
+      createdId = db.transaction((tx) => {
+        // Re-check inside the transaction so a concurrent town move cannot
+        // commit a mismatched county/town pair.
+        assertLocationPair(input.countyId, input.townId, tx);
 
-      tx.insert(propertyStaff)
-        .values({ propertyId: property.id, userId: ownerUserId, role: "owner" })
-        .run();
+        const property = tx
+          .insert(properties)
+          .values({
+            name: input.name,
+            slug: uniqueSlug(
+              properties,
+              input.slug ?? slugify(input.name),
+              "property",
+            ),
+            description: input.description ?? null,
+            country: input.country ?? "kenya",
+            countyId: input.countyId,
+            townId: input.townId,
+            address: input.address ?? null,
+            phone: input.phone ?? null,
+            email: input.email ?? null,
+            checkInTime: input.checkInTime ?? "19:00",
+            checkOutTime: input.checkOutTime ?? "10:00",
+            depositPercent: input.depositPercent ?? 30,
+          })
+          .returning()
+          .get();
 
-      return property;
-    });
+        tx.insert(propertyStaff)
+          .values({
+            propertyId: property.id,
+            userId: ownerUserId,
+            role: "owner",
+          })
+          .run();
+
+        return property.id;
+      });
+    } catch (error) {
+      if (createdNewOwner) {
+        try {
+          db.delete(user).where(eq(user.id, ownerUserId)).run();
+        } catch {
+          /* best-effort cleanup so the failed transaction error surfaces */
+        }
+      }
+      throw error;
+    }
+
+    return getProperty(createdId);
   };
 
   const updateProperty = (
     id: number,
-    patch: Partial<Record<string, unknown>>,
+    patch: Partial<{
+      name: string;
+      description: string;
+      country: string;
+      countyId: number;
+      townId: number;
+      address: string;
+      phone: string;
+      email: string;
+      checkInTime: string;
+      checkOutTime: string;
+      depositPercent: number;
+      isActive: boolean;
+    }>,
   ) => {
-    getProperty(id);
+    const existing = getProperty(id);
+    if (patch.countyId !== undefined || patch.townId !== undefined) {
+      assertLocationPair(
+        patch.countyId ?? existing.countyId,
+        patch.townId ?? existing.townId,
+      );
+    }
     db.update(properties).set(patch).where(eq(properties.id, id)).run();
     return getProperty(id);
+  };
+
+  /* ----------------------------------------------------------- locations */
+
+  const listCounties = (query: {
+    q?: string;
+    limit: number;
+    offset: number;
+  }) => {
+    const pattern = query.q ? `%${query.q}%` : undefined;
+    const where = pattern
+      ? or(like(counties.name, pattern), like(counties.slug, pattern))
+      : undefined;
+    const rows = db
+      .select({
+        id: counties.id,
+        name: counties.name,
+        slug: counties.slug,
+        image: counties.image,
+        description: counties.description,
+        createdAt: counties.createdAt,
+        updatedAt: counties.updatedAt,
+        townCount: sql<number>`(SELECT count(*) FROM ${towns} WHERE ${towns.countyId} = ${counties.id})`,
+        propertyCount: sql<number>`(SELECT count(*) FROM ${properties} WHERE ${properties.countyId} = ${counties.id})`,
+      })
+      .from(counties)
+      .where(where)
+      .orderBy(asc(counties.name), asc(counties.id))
+      .limit(query.limit)
+      .offset(query.offset)
+      .all();
+    const total =
+      db
+        .select({ c: sql<number>`count(*)` })
+        .from(counties)
+        .where(where)
+        .get()?.c ?? 0;
+    return {
+      data: rows,
+      meta: { total, limit: query.limit, offset: query.offset },
+    };
+  };
+
+  const getCounty = (id: number) => {
+    const row = db
+      .select({
+        id: counties.id,
+        name: counties.name,
+        slug: counties.slug,
+        image: counties.image,
+        description: counties.description,
+        createdAt: counties.createdAt,
+        updatedAt: counties.updatedAt,
+        townCount: sql<number>`(SELECT count(*) FROM ${towns} WHERE ${towns.countyId} = ${counties.id})`,
+        propertyCount: sql<number>`(SELECT count(*) FROM ${properties} WHERE ${properties.countyId} = ${counties.id})`,
+      })
+      .from(counties)
+      .where(eq(counties.id, id))
+      .get();
+    if (!row) throw new NotFoundError("County");
+    return row;
+  };
+
+  const createCounty = (input: {
+    name: string;
+    image?: string | null;
+    description?: string | null;
+  }) => {
+    const created = db
+      .insert(counties)
+      .values({
+        name: input.name,
+        slug: uniqueSlug(counties, slugify(input.name), "county"),
+        image: input.image ?? null,
+        description: input.description ?? null,
+      })
+      .returning()
+      .get();
+    return getCounty(created.id);
+  };
+
+  const updateCounty = (
+    id: number,
+    patch: {
+      name?: string;
+      image?: string | null;
+      description?: string | null;
+    },
+  ) => {
+    getCounty(id);
+    db.update(counties).set(patch).where(eq(counties.id, id)).run();
+    return getCounty(id);
+  };
+
+  const deleteCounty = (id: number) => {
+    const county = getCounty(id);
+    if (county.townCount > 0) {
+      throw new ConflictError(
+        "COUNTY_HAS_TOWNS",
+        "Remove or reassign all towns in this county before deleting it",
+      );
+    }
+    if (county.propertyCount > 0) {
+      throw new ConflictError(
+        "COUNTY_IN_USE",
+        "Cannot delete a county that is assigned to properties",
+      );
+    }
+    db.delete(counties).where(eq(counties.id, id)).run();
+    return { deleted: true };
+  };
+
+  const listTowns = (query: {
+    q?: string;
+    countyId?: number;
+    limit: number;
+    offset: number;
+  }) => {
+    const pattern = query.q ? `%${query.q}%` : undefined;
+    const where = and(
+      query.countyId ? eq(towns.countyId, query.countyId) : undefined,
+      pattern
+        ? or(
+            like(towns.name, pattern),
+            like(towns.slug, pattern),
+            like(counties.name, pattern),
+          )
+        : undefined,
+    );
+    const rows = db
+      .select({
+        id: towns.id,
+        countyId: towns.countyId,
+        countyName: counties.name,
+        countySlug: counties.slug,
+        name: towns.name,
+        slug: towns.slug,
+        image: towns.image,
+        description: towns.description,
+        createdAt: towns.createdAt,
+        updatedAt: towns.updatedAt,
+        propertyCount: sql<number>`(SELECT count(*) FROM ${properties} WHERE ${properties.townId} = ${towns.id})`,
+      })
+      .from(towns)
+      .innerJoin(counties, eq(counties.id, towns.countyId))
+      .where(where)
+      .orderBy(asc(counties.name), asc(towns.name), asc(towns.id))
+      .limit(query.limit)
+      .offset(query.offset)
+      .all();
+    const total =
+      db
+        .select({ c: sql<number>`count(*)` })
+        .from(towns)
+        .innerJoin(counties, eq(counties.id, towns.countyId))
+        .where(where)
+        .get()?.c ?? 0;
+    return {
+      data: rows,
+      meta: { total, limit: query.limit, offset: query.offset },
+    };
+  };
+
+  const getTown = (id: number) => {
+    const row = db
+      .select({
+        id: towns.id,
+        countyId: towns.countyId,
+        countyName: counties.name,
+        countySlug: counties.slug,
+        name: towns.name,
+        slug: towns.slug,
+        image: towns.image,
+        description: towns.description,
+        createdAt: towns.createdAt,
+        updatedAt: towns.updatedAt,
+        propertyCount: sql<number>`(SELECT count(*) FROM ${properties} WHERE ${properties.townId} = ${towns.id})`,
+      })
+      .from(towns)
+      .innerJoin(counties, eq(counties.id, towns.countyId))
+      .where(eq(towns.id, id))
+      .get();
+    if (!row) throw new NotFoundError("Town");
+    return row;
+  };
+
+  const createTown = (input: {
+    countyId: number;
+    name: string;
+    image?: string | null;
+    description?: string | null;
+  }) => {
+    getCounty(input.countyId);
+    const created = db
+      .insert(towns)
+      .values({
+        countyId: input.countyId,
+        name: input.name,
+        slug: uniqueSlug(towns, slugify(input.name), "town"),
+        image: input.image ?? null,
+        description: input.description ?? null,
+      })
+      .returning()
+      .get();
+    return getTown(created.id);
+  };
+
+  const updateTown = (
+    id: number,
+    patch: {
+      countyId?: number;
+      name?: string;
+      image?: string | null;
+      description?: string | null;
+    },
+  ) => {
+    const existing = getTown(id);
+    if (patch.countyId !== undefined) {
+      getCounty(patch.countyId);
+    }
+    db.transaction((tx) => {
+      tx.update(towns).set(patch).where(eq(towns.id, id)).run();
+      if (
+        patch.countyId !== undefined &&
+        patch.countyId !== existing.countyId
+      ) {
+        tx.update(properties)
+          .set({ countyId: patch.countyId })
+          .where(eq(properties.townId, id))
+          .run();
+      }
+    });
+    return getTown(id);
+  };
+
+  const deleteTown = (id: number) => {
+    const town = getTown(id);
+    if (town.propertyCount > 0) {
+      throw new ConflictError(
+        "TOWN_IN_USE",
+        "Cannot delete a town that is assigned to properties",
+      );
+    }
+    db.delete(towns).where(eq(towns.id, id)).run();
+    return { deleted: true };
   };
 
   const listLegacyDeskGuests = (query: {
@@ -404,6 +789,16 @@ export const createAdminService = ({
     getProperty,
     createProperty,
     updateProperty,
+    listCounties,
+    getCounty,
+    createCounty,
+    updateCounty,
+    deleteCounty,
+    listTowns,
+    getTown,
+    createTown,
+    updateTown,
+    deleteTown,
     listLegacyDeskGuests,
     assignLegacyDeskGuest,
     countOwners,

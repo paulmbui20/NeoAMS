@@ -1,14 +1,16 @@
 // src/db/seed.ts
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createAuth } from "../auth";
 import { createDb } from "./index";
 import { env } from "../env";
 import {
+  counties,
   properties,
   propertyStaff,
   roomTypes,
   rooms,
   paymentOptions,
+  towns,
 } from "./schema";
 import { user, account } from "./schema/auth";
 
@@ -81,7 +83,139 @@ export async function seed(db = createDb(env.DB_FILE_NAME)) {
     manager = db.select().from(user).where(eq(user.email, managerEmail)).get()!;
   }
 
-  // 2. Property
+  // 2. Locations (Counties & Towns)
+  const seedLocations = [
+    {
+      name: "Nairobi",
+      slug: "nairobi",
+      description: "Kenya's capital city and major hospitality hub.",
+      towns: [
+        {
+          name: "Karen",
+          slug: "karen",
+          description:
+            "Leafy suburb known for serene gardens and boutique stays.",
+        },
+        {
+          name: "Westlands",
+          slug: "westlands",
+          description: "Vibrant commercial and dining district.",
+        },
+        {
+          name: "Kilimani",
+          slug: "kilimani",
+          description: "Central residential and business neighborhood.",
+        },
+      ],
+    },
+    {
+      name: "Mombasa",
+      slug: "mombasa",
+      description: "Coastal county with beaches and historic Swahili heritage.",
+      towns: [
+        {
+          name: "Nyali",
+          slug: "nyali",
+          description: "Upscale coastal suburb north of Mombasa Island.",
+        },
+        {
+          name: "Bamburi",
+          slug: "bamburi",
+          description: "Popular beachfront resort area.",
+        },
+      ],
+    },
+    {
+      name: "Nakuru",
+      slug: "nakuru",
+      description: "Rift Valley county famed for lakes and national parks.",
+      towns: [
+        {
+          name: "Naivasha",
+          slug: "naivasha",
+          description: "Scenic lakeside town popular for weekend retreats.",
+        },
+      ],
+    },
+  ];
+
+  const countyBySlug = new Map<string, { id: number; name: string }>();
+  const townBySlug = new Map<string, { id: number; countyId: number }>();
+
+  for (const c of seedLocations) {
+    let county = db
+      .select()
+      .from(counties)
+      .where(eq(counties.slug, c.slug))
+      .get();
+    if (!county) {
+      county = db
+        .insert(counties)
+        .values({
+          name: c.name,
+          slug: c.slug,
+          description: c.description,
+        })
+        .returning()
+        .get();
+    }
+    countyBySlug.set(c.slug, { id: county.id, name: county.name });
+
+    for (const t of c.towns) {
+      let town = db
+        .select()
+        .from(towns)
+        .where(
+          and(
+            eq(towns.countyId, county.id),
+            eq(towns.slug, t.slug),
+            eq(towns.name, t.name),
+          ),
+        )
+        .get();
+      if (!town) {
+        // Town slugs are globally unique, so keep suffixing until the
+        // candidate is free or is exactly the town being seeded.
+        let targetSlug = t.slug;
+        let suffix = 1;
+        for (;;) {
+          const owner = db
+            .select({ countyId: towns.countyId, name: towns.name })
+            .from(towns)
+            .where(eq(towns.slug, targetSlug))
+            .get();
+          if (!owner) break;
+          if (owner.countyId === county.id && owner.name === t.name) break;
+          targetSlug = `${t.slug}-${c.slug}${suffix > 1 ? `-${suffix}` : ""}`;
+          suffix += 1;
+        }
+        town =
+          db
+            .select()
+            .from(towns)
+            .where(
+              and(eq(towns.countyId, county.id), eq(towns.slug, targetSlug)),
+            )
+            .get() ??
+          db
+            .insert(towns)
+            .values({
+              countyId: county.id,
+              name: t.name,
+              slug: targetSlug,
+              description: t.description,
+            })
+            .returning()
+            .get();
+      }
+      townBySlug.set(t.slug, { id: town.id, countyId: town.countyId });
+    }
+  }
+
+  const nairobi = countyBySlug.get("nairobi")!;
+  const karen = townBySlug.get("karen")!;
+
+  // 3. Property
   const propertySlug = "safari-haven-residence";
   let property = db
     .select()
@@ -98,8 +232,8 @@ export async function seed(db = createDb(env.DB_FILE_NAME)) {
         description:
           "Serene bed & breakfast nestled in leafy Karen, offering tranquil garden views and curated hospitality.",
         country: "kenya",
-        county: "Nairobi",
-        town: "Karen",
+        countyId: nairobi.id,
+        townId: karen.id,
         address: "123 Dagoretti Road, Karen",
         phone: "+254712345678",
         email: "reservations@safarihaven.co.ke",
