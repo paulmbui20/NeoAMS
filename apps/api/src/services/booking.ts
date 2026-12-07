@@ -960,6 +960,12 @@ export const createBookingService = ({
           .get();
         if (!row) throw new NotFoundError("Service line");
         assertServiceLineUnpaid(tx, booking, lineId);
+        const balance = billing.balance(tx, bookingId);
+        assertPendingProofsFitBalance(
+          tx,
+          bookingId,
+          balance.balanceCents - row.subtotalCents,
+        );
         tx.delete(serviceBookings).where(eq(serviceBookings.id, lineId)).run();
         audit.log(tx, {
           actor,
@@ -996,11 +1002,18 @@ export const createBookingService = ({
           .get();
         if (!row) throw new NotFoundError("Service line");
         assertServiceLineUnpaid(tx, booking, lineId);
+        const updatedSubtotalCents = input.quantity * row.unitPriceCents;
+        if (
+          booking.status === "checked_out" &&
+          updatedSubtotalCents > row.subtotalCents
+        ) {
+          throw new InvalidStateError(
+            "BOOKING_CLOSED",
+            "A checked-out booking cannot have service charges increased",
+          );
+        }
         const balance = billing.balance(tx, bookingId);
-        const reductionCents = Math.max(
-          0,
-          row.subtotalCents - input.quantity * row.unitPriceCents,
-        );
+        const reductionCents = row.subtotalCents - updatedSubtotalCents;
         assertPendingProofsFitBalance(
           tx,
           bookingId,
@@ -1009,7 +1022,7 @@ export const createBookingService = ({
         tx.update(serviceBookings)
           .set({
             quantity: input.quantity,
-            subtotalCents: input.quantity * row.unitPriceCents,
+            subtotalCents: updatedSubtotalCents,
           })
           .where(eq(serviceBookings.id, lineId))
           .run();
