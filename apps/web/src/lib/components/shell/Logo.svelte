@@ -1,7 +1,4 @@
-<!--
-  src/lib/components/shell/Logo.svelte
-  The mark. A single glyph and the name.
--->
+<!-- The brand mark is decorative because the adjacent text names the product. -->
 <script lang="ts">
   type Props = {
     size?: "sm" | "md" | "lg";
@@ -12,35 +9,29 @@
 
   const sizes = $derived(
     {
-      sm: { box: "size-6", text: "text-sm" },
-      md: { box: "size-7", text: "text-base" },
-      lg: { box: "size-9", text: "text-lg" },
+      sm: { mark: "h-6 w-9", text: "text-sm" },
+      md: { mark: "h-7 w-10", text: "text-base" },
+      lg: { mark: "h-9 w-14", text: "text-lg" },
     }[size],
   );
 </script>
 
 <span class="inline-flex items-center gap-2">
   <span
-    class="flex {sizes.box} items-center justify-center rounded-md bg-ink-900 text-ink-50"
-    aria-hidden="true"
+    class="flex {sizes.mark} shrink-0 items-center justify-center overflow-hidden rounded-md bg-white ring-1 ring-black/5"
+    aria-hidden={showName ? "true" : undefined}
   >
-    <svg class="size-4" viewBox="0 0 20 20" fill="none">
-      <path
-        d="M3 16V6.5L10 3l7 3.5V16"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linejoin="round"
-      />
-      <path
-        d="M7.5 16v-4.5h5V16"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linejoin="round"
-      />
-    </svg>
+    <img
+      src="/brand/neoams-logo.png"
+      alt={showName ? "" : "NeoAMS"}
+      class="h-full w-full object-contain"
+      draggable="false"
+    />
   </span>
   {#if showName}
-    <span class="{sizes.text} font-semibold tracking-tight text-ink">
+    <span
+      class="{sizes.text} whitespace-nowrap font-semibold tracking-tight text-ink"
+    >
       Neo<span class="font-normal text-ink-muted">AMS</span>
     </span>
   {/if}
