@@ -56,7 +56,6 @@ import type {
   OnlineBookingInput,
 } from "@neoams/shared";
 import type { AvailabilityService } from "./availability";
-import { UNBOOKABLE } from "./availability";
 import type { AuditService } from "./audit";
 import type { BillingService } from "./billing";
 import type { GuestService } from "./guest";
@@ -287,6 +286,12 @@ export const createBookingService = ({
       );
     }
     if (t === "checkIn") {
+      if (!billing.balance(tx, booking.id).depositMet) {
+        throw new InvalidStateError(
+          "PAYMENT_REQUIRED",
+          "The minimum required payment must be received before check-in",
+        );
+      }
       if (room.status !== "available")
         throw new InvalidStateError(
           "ROOM_NOT_READY",
@@ -428,7 +433,7 @@ export const createBookingService = ({
         if (
           !room.isActive ||
           !roomType.isActive ||
-          UNBOOKABLE.includes(room.status)
+          room.status !== "available"
         ) {
           throw new ConflictError(
             "ROOM_UNAVAILABLE",
@@ -473,7 +478,37 @@ export const createBookingService = ({
           specialRequests: input.specialRequests,
           createdBy: actor.userId,
         });
+        for (const line of input.services ?? []) {
+          const service = tx
+            .select()
+            .from(services)
+            .where(
+              and(
+                eq(services.id, line.serviceId),
+                eq(services.propertyId, propertyId),
+                eq(services.isActive, true),
+              ),
+            )
+            .get();
+          if (!service) throw new NotFoundError("Service");
+          tx.insert(serviceBookings)
+            .values({
+              bookingId: booking.id,
+              serviceId: service.id,
+              quantity: line.quantity,
+              unitPriceCents: service.priceCents,
+              subtotalCents: service.priceCents * line.quantity,
+            })
+            .run();
+        }
         if (input.initialPayment) {
+          if (input.initialPayment.amountCents <= 0) {
+            throw new ValidationError(
+              "Initial payment must be greater than zero",
+              undefined,
+              "INVALID_PAYMENT",
+            );
+          }
           billing.record(tx, {
             ...input.initialPayment,
             bookingId: booking.id,
@@ -598,6 +633,7 @@ export const createBookingService = ({
         children?: number;
         specialRequests?: string;
         depositRequiredCents?: number;
+        source?: BookingSource;
       },
       actor: Actor,
     ) {
@@ -617,6 +653,7 @@ export const createBookingService = ({
           children: booking.children,
           specialRequests: booking.specialRequests,
           depositRequiredCents: booking.depositRequiredCents,
+          source: booking.source,
         };
         const next = { ...before, ...patch };
         if (next.adults + next.children < 1) {
@@ -649,6 +686,7 @@ export const createBookingService = ({
             children: next.children,
             specialRequests: next.specialRequests,
             depositRequiredCents: next.depositRequiredCents,
+            source: next.source,
             updatedAt: new Date(),
           })
           .where(eq(bookings.id, bookingId))

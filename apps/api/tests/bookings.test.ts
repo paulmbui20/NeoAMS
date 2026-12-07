@@ -120,6 +120,47 @@ describe("desk bookings", () => {
     expect(res.json().booking.depositRequiredCents).toBe(25_000);
   });
 
+  it("creates selected services and records an initial deposit atomically", async () => {
+    const guestId = await newGuest("Ivy", "Ives", "+254700000124");
+    const service = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Breakfast", priceCents: 5_000 },
+    });
+    expect(service.statusCode).toBe(201);
+
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        roomId: 1,
+        guestId,
+        stay: {
+          type: "nightly",
+          checkInDate: "2040-07-20",
+          checkOutDate: "2040-07-22",
+        },
+        adults: 1,
+        services: [{ serviceId: service.json().id, quantity: 2 }],
+        initialPayment: {
+          type: "deposit",
+          amountCents: 60_000,
+          paymentMethod: "cash",
+        },
+      },
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().booking.source).toBe("walk_in");
+    expect(res.json().services).toHaveLength(1);
+    expect(res.json().services[0].subtotalCents).toBe(10_000);
+    expect(res.json().payments).toHaveLength(1);
+    expect(res.json().balance.netPaidCents).toBe(60_000);
+    expect(res.json().balance.totalChargesCents).toBe(210_000);
+  });
+
   it("creates a guest from the booking when none is given", async () => {
     const res = await ctx.app.inject({
       method: "POST",
@@ -188,6 +229,88 @@ describe("desk bookings", () => {
     });
     expect(clash.statusCode).toBe(409);
     expect(clash.json().error.code).toBe("ROOM_UNAVAILABLE");
+  });
+
+  it("does not list occupied rooms or rooms with an overlapping active booking", async () => {
+    const createdRoom = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/rooms`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { roomTypeId: 1, roomNumber: "118" },
+    });
+    expect(createdRoom.statusCode).toBe(201);
+    const roomId = createdRoom.json().id as number;
+    const query =
+      "?type=nightly&checkInDate=2031-02-01&checkOutDate=2031-02-02";
+    const guestId = await newGuest("Hal", "Hale", "+254700000125");
+
+    ctx.db
+      .update(rooms)
+      .set({ status: "occupied" })
+      .where(eq(rooms.id, roomId))
+      .run();
+    const occupied = await ctx.app.inject({
+      url: `/api/v1/properties/${propertyId}/availability${query}`,
+      headers: { cookie },
+    });
+    expect(occupied.statusCode).toBe(200);
+    expect(
+      occupied.json().data.some((room: { id: number }) => room.id === roomId),
+    ).toBe(false);
+
+    const directCreate = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        roomId,
+        guestId,
+        stay: {
+          type: "nightly",
+          checkInDate: "2031-02-01",
+          checkOutDate: "2031-02-02",
+        },
+        adults: 1,
+      },
+    });
+    expect(directCreate.statusCode).toBe(409);
+    expect(directCreate.json().error.code).toBe("ROOM_UNAVAILABLE");
+
+    ctx.db
+      .update(rooms)
+      .set({ status: "available" })
+      .where(eq(rooms.id, roomId))
+      .run();
+    const booking = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        roomId,
+        guestId,
+        stay: {
+          type: "nightly",
+          checkInDate: "2031-02-01",
+          checkOutDate: "2031-02-02",
+        },
+        adults: 1,
+      },
+    });
+    expect(booking.statusCode).toBe(201);
+
+    const booked = await ctx.app.inject({
+      url: `/api/v1/properties/${propertyId}/availability${query}`,
+      headers: { cookie },
+    });
+    expect(booked.statusCode).toBe(200);
+    expect(
+      booked.json().data.some((room: { id: number }) => room.id === roomId),
+    ).toBe(false);
+    ctx.db
+      .update(rooms)
+      .set({ status: "available" })
+      .where(eq(rooms.id, roomId))
+      .run();
   });
 
   it("allows the same dates in a different room", async () => {
@@ -629,11 +752,12 @@ describe("desk bookings", () => {
       method: "PATCH",
       url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}`,
       headers: { cookie, "content-type": "application/json" },
-      payload: { adults: 2, specialRequests: "Extra pillows" },
+      payload: { adults: 2, specialRequests: "Extra pillows", source: "phone" },
     });
     expect(res.statusCode).toBe(200);
     expect(res.json().booking.adults).toBe(2);
     expect(res.json().booking.specialRequests).toBe("Extra pillows");
+    expect(res.json().booking.source).toBe("phone");
   });
 
   it("refuses an edit that breaks the room capacity", async () => {
@@ -778,12 +902,24 @@ describe("desk bookings", () => {
   it("checks a guest in and out, moving the room with them", async () => {
     const guestId = await newGuest("Sam", "Sam", "+254700000119");
     const created = await newBooking(guestId, "2027-08-10", "2027-08-12");
+    const paid = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/payments`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        type: "deposit",
+        amountCents: created.booking.depositRequiredCents,
+        paymentMethod: "cash",
+      },
+    });
+    expect(paid.statusCode).toBe(201);
 
     const checkIn = await ctx.app.inject({
       method: "POST",
       url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/check-in`,
       headers: { cookie },
     });
+
     expect(checkIn.statusCode).toBe(200);
     expect(checkIn.json().booking.status).toBe("checked_in");
     // The room is now occupied.
@@ -810,6 +946,45 @@ describe("desk bookings", () => {
     expect(after.status).toBe("dirty");
 
     ctx.db.update(rooms).set({ status: "available" }).run();
+  });
+
+  it("requires the minimum deposit before check-in", async () => {
+    const guestId = await newGuest("Zara", "Zee", "+254700000126");
+    const created = await newBooking(guestId, "2032-03-10", "2032-03-12");
+    const path = `/api/v1/properties/${propertyId}/bookings/${created.booking.id}`;
+
+    const refused = await ctx.app.inject({
+      method: "POST",
+      url: `${path}/check-in`,
+      headers: { cookie },
+    });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.code).toBe("PAYMENT_REQUIRED");
+
+    const payment = await ctx.app.inject({
+      method: "POST",
+      url: `${path}/payments`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        type: "deposit",
+        amountCents: created.booking.depositRequiredCents,
+        paymentMethod: "cash",
+      },
+    });
+    expect(payment.statusCode).toBe(201);
+
+    const admitted = await ctx.app.inject({
+      method: "POST",
+      url: `${path}/check-in`,
+      headers: { cookie },
+    });
+    expect(admitted.statusCode).toBe(200);
+    expect(admitted.json().booking.status).toBe("checked_in");
+    ctx.db
+      .update(rooms)
+      .set({ status: "available" })
+      .where(eq(rooms.id, 1))
+      .run();
   });
 
   it("refuses an impossible transition", async () => {

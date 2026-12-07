@@ -26,7 +26,7 @@ import type { Conn, Db } from "../db";
 import type { RoomStatus } from "@neoams/shared";
 import { bookings, properties, roomTypes, rooms } from "../db/schema";
 
-/** Physical states that block *new* bookings. dirty/occupied are transient and don't. */
+/** Physical states that block future bookings even after turnover. */
 export const UNBOOKABLE: RoomStatus[] = ["maintenance", "out_of_order"];
 
 /** A booking occupies its room if confirmed/checked-in, or pending with a live (or no) hold. */
@@ -47,7 +47,11 @@ type Window = {
   now: Date;
   excludeBookingId?: number;
 };
-type FreeQuery = Window & { propertyId: number; roomTypeId?: number };
+type FreeQuery = Window & {
+  propertyId: number;
+  roomTypeId?: number;
+  onlyAvailable?: boolean;
+};
 
 const freeRooms = (c: Conn, q: FreeQuery) => {
   const clash = c
@@ -78,6 +82,7 @@ const freeRooms = (c: Conn, q: FreeQuery) => {
         eq(rooms.propertyId, q.propertyId),
         eq(rooms.isActive, true),
         eq(roomTypes.isActive, true),
+        q.onlyAvailable ? eq(rooms.status, "available") : undefined,
         notInArray(rooms.status, UNBOOKABLE),
         q.roomTypeId ? eq(rooms.roomTypeId, q.roomTypeId) : undefined,
         notExists(clash),
@@ -188,6 +193,7 @@ export const createAvailabilityService = ({
       return freeRooms(db, {
         propertyId,
         roomTypeId: q.roomTypeId,
+        onlyAvailable: true,
         checkIn: stay.checkIn,
         checkOut: stay.checkOut,
         now: clock.now(),

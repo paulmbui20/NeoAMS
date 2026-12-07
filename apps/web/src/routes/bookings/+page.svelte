@@ -32,6 +32,7 @@
     formatMoney,
     shillingsToCents,
   } from "$lib/ui/status";
+  import { dateInNairobi, shiftDate } from "$lib/ui/date";
   import { createDraft } from "$lib/utils/draft";
   import {
     Plus,
@@ -77,12 +78,21 @@
     status: string;
     roomTypeId: number;
     isActive: boolean;
+    totalCents: number;
   };
 
   type RoomType = {
     id: number;
     name: string;
     pricePerNightCents: number;
+  };
+
+  type BookingService = {
+    id: number;
+    name: string;
+    description: string | null;
+    priceCents: number;
+    isActive: boolean;
   };
 
   type Guest = {
@@ -111,6 +121,12 @@
     children: number;
     source: string;
     specialRequests: string;
+    serviceSelections: Record<number, boolean>;
+    serviceQuantities: Record<number, string>;
+    recordInitialPayment: boolean;
+    initialPaymentAmountShillings: number;
+    paymentMethod: string;
+    transactionReferenceCode: string;
   };
 
   const bookingDraft = createDraft<BookingDraft>("booking-new");
@@ -145,6 +161,10 @@
   // Available rooms & guests
   let availableRooms = $state<Room[]>([]);
   let roomTypes = $state<RoomType[]>([]);
+  let availableServices = $state<BookingService[]>([]);
+  let depositPercent = $state(30);
+  let loadingAvailableRooms = $state(false);
+  let availabilityRequest = 0;
   let existingGuests = $state<Guest[]>([]);
   let guestSearchQuery = $state("");
   let searchingGuests = $state(false);
@@ -155,11 +175,22 @@
   let hasRestoredDraft = $state(false);
   let bookingBusy = $state(false);
   let bookingErrors = $state<Record<string, string>>({});
+  let serviceQuantityErrors = $state<Record<number, string>>({});
 
   function getTodayString(offsetDays = 0): string {
-    const d = new Date();
-    d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().slice(0, 10);
+    return shiftDate(dateInNairobi(), offsetDays);
+  }
+
+  function normalizeServiceQuantities(
+    quantities: Record<number, string | number> | undefined,
+  ): Record<number, string> {
+    return Object.entries(quantities ?? {}).reduce<Record<number, string>>(
+      (normalized, [id, quantity]) => {
+        normalized[Number(id)] = String(quantity);
+        return normalized;
+      },
+      {},
+    );
   }
 
   let bookingForm = $state<BookingDraft>({
@@ -177,8 +208,14 @@
     checkOutDate: getTodayString(1),
     adults: 1,
     children: 0,
-    source: "other",
+    source: "walk_in",
     specialRequests: "",
+    serviceSelections: {},
+    serviceQuantities: {},
+    recordInitialPayment: false,
+    initialPaymentAmountShillings: 0,
+    paymentMethod: "mpesa",
+    transactionReferenceCode: "",
   });
 
   // Edit Booking Modal state
@@ -188,7 +225,9 @@
     children: 0,
     specialRequests: "",
     depositRequiredShillings: 0,
+    source: "walk_in",
   });
+  let editStep = $state(1);
   let editBusy = $state(false);
 
   // Record Payment Modal state
@@ -239,14 +278,84 @@
     const propertyId = workspace.currentId;
     if (propertyId === null) return;
     try {
-      const [roomsRes, typesRes] = await Promise.all([
-        api.get<{ data: Room[] }>(`/properties/${propertyId}/rooms`),
+      const [typesRes, servicesRes, propertyRes] = await Promise.all([
         api.get<{ data: RoomType[] }>(`/properties/${propertyId}/room-types`),
+        api.get<{ data: BookingService[] }>(
+          `/properties/${propertyId}/services`,
+        ),
+        api.get<{ depositPercent: number }>(`/properties/${propertyId}`),
       ]);
-      availableRooms = roomsRes.data;
       roomTypes = typesRes.data;
-    } catch {
-      // Non-fatal if prefetch fails
+      availableServices = servicesRes.data.filter(
+        (service) => service.isActive,
+      );
+      depositPercent = propertyRes.depositPercent;
+    } catch (err) {
+      toast.error(
+        "Could not load booking options",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    }
+  }
+
+  async function loadAvailableRooms() {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    const request = ++availabilityRequest;
+    if (
+      !bookingForm.checkInDate ||
+      !bookingForm.checkOutDate ||
+      bookingForm.checkOutDate <= bookingForm.checkInDate
+    ) {
+      availableRooms = [];
+      loadingAvailableRooms = false;
+      return;
+    }
+
+    loadingAvailableRooms = true;
+    try {
+      const result = await api.get<{
+        data: {
+          id: number;
+          roomNumber: string;
+          floor: string | null;
+          roomType: { id: number; name: string };
+          totalCents: number;
+        }[];
+      }>(`/properties/${propertyId}/availability`, {
+        query: {
+          type: bookingForm.rateType,
+          checkInDate: bookingForm.checkInDate,
+          checkOutDate: bookingForm.checkOutDate,
+        },
+      });
+      if (request !== availabilityRequest || propertyId !== workspace.currentId)
+        return;
+      availableRooms = result.data.map((room) => ({
+        id: room.id,
+        roomNumber: room.roomNumber,
+        floor: room.floor,
+        status: "available",
+        roomTypeId: room.roomType.id,
+        isActive: true,
+        totalCents: room.totalCents,
+      }));
+      if (!availableRooms.some((room) => room.id === bookingForm.roomId)) {
+        bookingForm.roomId = null;
+      }
+    } catch (err) {
+      if (
+        request === availabilityRequest &&
+        propertyId === workspace.currentId
+      ) {
+        availableRooms = [];
+        toast.error(
+          "Could not load available rooms",
+          err instanceof ApiError ? err.message : "Please try again.",
+        );
+      }
+    } finally {
+      if (request === availabilityRequest) loadingAvailableRooms = false;
     }
   }
 
@@ -268,16 +377,34 @@
   }
 
   function openCreateBookingModal() {
-    void loadRoomsAndTypes();
     void searchGuests("");
 
     const saved = bookingDraft.load();
     if (saved) {
+      const serviceQuantities = normalizeServiceQuantities(
+        saved.serviceQuantities,
+      );
+      const serviceSelections =
+        saved.serviceSelections ??
+        Object.entries(serviceQuantities).reduce<Record<number, boolean>>(
+          (selections, [id, quantity]) => {
+            selections[Number(id)] = Number(quantity) > 0;
+            return selections;
+          },
+          {},
+        );
       bookingForm = {
+        ...bookingForm,
         ...saved,
+        serviceSelections,
+        serviceQuantities,
+        recordInitialPayment: saved.recordInitialPayment ?? false,
+        initialPaymentAmountShillings: saved.initialPaymentAmountShillings ?? 0,
+        paymentMethod: saved.paymentMethod ?? "mpesa",
+        transactionReferenceCode: saved.transactionReferenceCode ?? "",
         source: sourceOptions.some((option) => option.value === saved.source)
           ? saved.source
-          : "other",
+          : "walk_in",
       };
       bookingStep = saved.step || 1;
       hasRestoredDraft = true;
@@ -291,20 +418,29 @@
         newGuestPhone: "",
         newGuestEmail: "",
         newGuestCountry: "",
-        roomId: availableRooms[0]?.id ?? null,
+        roomId: null,
         rateType: "nightly",
         checkInDate: getTodayString(0),
         checkOutDate: getTodayString(1),
         adults: 1,
         children: 0,
-        source: "other",
+        source: "walk_in",
         specialRequests: "",
+        serviceSelections: {},
+        serviceQuantities: {},
+        recordInitialPayment: false,
+        initialPaymentAmountShillings: 0,
+        paymentMethod: "mpesa",
+        transactionReferenceCode: "",
       };
       bookingStep = 1;
       hasRestoredDraft = false;
     }
     bookingErrors = {};
+    serviceQuantityErrors = {};
     addingBooking = true;
+    void loadRoomsAndTypes();
+    void loadAvailableRooms();
   }
 
   function saveBookingProgress() {
@@ -326,14 +462,20 @@
       newGuestPhone: "",
       newGuestEmail: "",
       newGuestCountry: "",
-      roomId: availableRooms[0]?.id ?? null,
+      roomId: null,
       rateType: "nightly",
       checkInDate: getTodayString(0),
       checkOutDate: getTodayString(1),
       adults: 1,
       children: 0,
-      source: "other",
+      source: "walk_in",
       specialRequests: "",
+      serviceSelections: {},
+      serviceQuantities: {},
+      recordInitialPayment: false,
+      initialPaymentAmountShillings: 0,
+      paymentMethod: "mpesa",
+      transactionReferenceCode: "",
     };
     bookingStep = 1;
   }
@@ -361,8 +503,11 @@
 
   function validateBookingStep2(): boolean {
     const errs: Record<string, string> = {};
-    if (!bookingForm.roomId) {
-      errs.roomId = "Please choose a room";
+    if (
+      !bookingForm.roomId ||
+      !availableRooms.some((room) => room.id === bookingForm.roomId)
+    ) {
+      errs.roomId = "Please choose an available room";
     }
     if (!bookingForm.checkInDate) {
       errs.checkInDate = "Check-in date is required";
@@ -387,6 +532,64 @@
     return Object.keys(errs).length === 0;
   }
 
+  function validateBookingServices(): boolean {
+    const errors: Record<number, string> = {};
+    for (const service of availableServices) {
+      if (!bookingForm.serviceSelections[service.id]) continue;
+      const value = bookingForm.serviceQuantities[service.id] ?? "1";
+      const error = serviceQuantityError(value);
+      if (error) errors[service.id] = error;
+    }
+    serviceQuantityErrors = errors;
+    const firstInvalidServiceId = Object.keys(errors)[0];
+    if (firstInvalidServiceId) {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>(
+            `[data-booking-service-quantity="${firstInvalidServiceId}"]`,
+          )
+          ?.focus();
+      });
+    }
+    return firstInvalidServiceId === undefined;
+  }
+
+  function serviceQuantityError(value: string): string | null {
+    const quantity = Number(value);
+    return !value.trim() ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+      ? "Enter a whole quantity from 1 to 100."
+      : null;
+  }
+
+  function validateInitialPayment(): boolean {
+    if (!bookingForm.recordInitialPayment) return true;
+    const amountCents = shillingsToCents(
+      bookingForm.initialPaymentAmountShillings,
+    );
+    if (
+      !Number.isFinite(bookingForm.initialPaymentAmountShillings) ||
+      amountCents <= 0 ||
+      amountCents < requiredDepositCents ||
+      amountCents > bookingGrandTotalCents ||
+      amountCents > 100_000_000
+    ) {
+      bookingErrors = {
+        initialPaymentAmountShillings:
+          amountCents <= 0
+            ? "Enter an amount greater than zero."
+            : amountCents < requiredDepositCents
+              ? `At least ${formatMoney(requiredDepositCents)} is required.`
+              : "Enter a valid payment amount no greater than the booking total.",
+      };
+      return false;
+    }
+    bookingErrors = {};
+    return true;
+  }
+
   function nextBookingStep() {
     if (bookingStep === 1) {
       if (!validateBookingStep1()) return;
@@ -395,6 +598,13 @@
     } else if (bookingStep === 2) {
       if (!validateBookingStep2()) return;
       bookingStep = 3;
+      saveBookingProgress();
+    } else if (bookingStep === 3) {
+      if (!validateBookingServices()) return;
+      bookingStep = 4;
+      saveBookingProgress();
+    } else if (bookingStep === 4) {
+      bookingStep = 5;
       saveBookingProgress();
     }
   }
@@ -405,7 +615,14 @@
   }
 
   async function submitCreateBooking() {
-    if (!validateBookingStep1() || !validateBookingStep2()) return;
+    if (
+      !validateBookingStep1() ||
+      !validateBookingStep2() ||
+      !validateBookingServices() ||
+      !validateInitialPayment()
+    ) {
+      return;
+    }
     const propertyId = workspace.currentId;
     if (propertyId === null) return;
 
@@ -422,7 +639,19 @@
         children: bookingForm.children || 0,
         source: bookingForm.source,
         specialRequests: bookingForm.specialRequests.trim() || undefined,
+        services: selectedServiceLines,
       };
+      if (bookingForm.recordInitialPayment) {
+        payload.initialPayment = {
+          type: "deposit",
+          amountCents: shillingsToCents(
+            bookingForm.initialPaymentAmountShillings,
+          ),
+          paymentMethod: bookingForm.paymentMethod,
+          transactionReferenceCode:
+            bookingForm.transactionReferenceCode.trim() || undefined,
+        };
+      }
 
       if (bookingForm.guestMode === "existing" && bookingForm.selectedGuestId) {
         payload.guestId = bookingForm.selectedGuestId;
@@ -451,14 +680,46 @@
     }
   }
 
-  function openEditBooking(b: Booking) {
-    editingBooking = b;
-    editForm = {
-      adults: b.adults ?? 1,
-      children: b.children ?? 0,
-      specialRequests: b.specialRequests ?? "",
-      depositRequiredShillings: centsToShillings(b.depositRequiredCents),
-    };
+  async function openEditBooking(b: Booking) {
+    const propertyId = workspace.currentId;
+    if (propertyId === null) return;
+    editBusy = true;
+    try {
+      const detail = await api.get<{
+        booking: {
+          adults: number;
+          children: number;
+          specialRequests: string | null;
+          depositRequiredCents: number;
+          source: string;
+        };
+      }>(`/properties/${propertyId}/bookings/${b.id}`);
+      editingBooking = {
+        ...b,
+        adults: detail.booking.adults,
+        children: detail.booking.children,
+        specialRequests: detail.booking.specialRequests,
+        depositRequiredCents: detail.booking.depositRequiredCents,
+        source: detail.booking.source,
+      };
+      editForm = {
+        adults: detail.booking.adults,
+        children: detail.booking.children,
+        specialRequests: detail.booking.specialRequests ?? "",
+        depositRequiredShillings: centsToShillings(
+          detail.booking.depositRequiredCents,
+        ),
+        source: detail.booking.source,
+      };
+      editStep = 1;
+    } catch (err) {
+      toast.error(
+        "Could not load booking",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      editBusy = false;
+    }
   }
 
   function closeEditBooking() {
@@ -489,6 +750,7 @@
           children: editForm.children,
           specialRequests: editForm.specialRequests.trim() || undefined,
           depositRequiredCents,
+          source: editForm.source,
         },
       );
 
@@ -640,6 +902,32 @@
 
   const selectedRoomTypeObj = $derived(
     roomTypes.find((t) => t.id === selectedRoomObj?.roomTypeId),
+  );
+  const selectedServiceLines = $derived.by(() =>
+    availableServices.flatMap((service) => {
+      if (!bookingForm.serviceSelections[service.id]) return [];
+      const quantity = Number(bookingForm.serviceQuantities[service.id] ?? "1");
+      return Number.isInteger(quantity) && quantity >= 1 && quantity <= 100
+        ? [{ serviceId: service.id, quantity }]
+        : [];
+    }),
+  );
+  const selectedServiceCount = $derived(
+    availableServices.filter(
+      (service) => bookingForm.serviceSelections[service.id],
+    ).length,
+  );
+  const selectedServicesTotalCents = $derived(
+    selectedServiceLines.reduce((total, line) => {
+      const service = availableServices.find(({ id }) => id === line.serviceId);
+      return total + (service?.priceCents ?? 0) * line.quantity;
+    }, 0),
+  );
+  const bookingGrandTotalCents = $derived(
+    (selectedRoomObj?.totalCents ?? 0) + selectedServicesTotalCents,
+  );
+  const requiredDepositCents = $derived(
+    Math.ceil(((selectedRoomObj?.totalCents ?? 0) * depositPercent) / 100),
   );
 </script>
 
@@ -812,7 +1100,7 @@
   title="Create Booking"
   open={addingBooking}
   onclose={() => (addingBooking = false)}
-  totalSteps={3}
+  totalSteps={5}
   currentStep={bookingStep}
   width="max-w-2xl"
 >
@@ -1031,9 +1319,13 @@
       <Field label="Select Room" error={bookingErrors.roomId} required>
         {#snippet children({ id, describedBy })}
           <div class="grid gap-2 sm:grid-cols-2 max-h-48 overflow-y-auto p-1">
-            {#if availableRooms.length === 0}
+            {#if loadingAvailableRooms}
               <p class="text-xs text-ink-muted sm:col-span-2">
-                No rooms configured. Add rooms in the Rooms section first.
+                Checking room availability…
+              </p>
+            {:else if availableRooms.length === 0}
+              <p class="text-xs text-ink-muted sm:col-span-2">
+                No bookable rooms are available for these dates.
               </p>
             {:else}
               {#each availableRooms as room (room.id)}
@@ -1066,9 +1358,7 @@
                     </p>
                     <p class="text-xs text-ink-muted truncate">
                       {type?.name ?? "Room"}
-                      {#if type?.pricePerNightCents}
-                        · {formatMoney(type.pricePerNightCents)}/night
-                      {/if}
+                      · {formatMoney(room.totalCents)} for this stay
                     </p>
                   </div>
                 </label>
@@ -1087,7 +1377,11 @@
               type="date"
               bind:value={bookingForm.checkInDate}
               error={invalid ? bookingErrors.checkInDate : null}
-              oninput={saveBookingProgress}
+              onchange={() => {
+                bookingForm.roomId = null;
+                saveBookingProgress();
+                void loadAvailableRooms();
+              }}
             />
           {/snippet}
         </Field>
@@ -1104,7 +1398,11 @@
               type="date"
               bind:value={bookingForm.checkOutDate}
               error={invalid ? bookingErrors.checkOutDate : null}
-              oninput={saveBookingProgress}
+              onchange={() => {
+                bookingForm.roomId = null;
+                saveBookingProgress();
+                void loadAvailableRooms();
+              }}
             />
           {/snippet}
         </Field>
@@ -1143,7 +1441,153 @@
   {:else if bookingStep === 3}
     <div class="space-y-4">
       <div>
-        <p class="text-xs text-ink-muted">Step 3: Details & Confirmation</p>
+        <p class="text-xs text-ink-muted">Step 3: Add Services</p>
+        <p class="mt-0.5 text-sm text-ink">
+          Offer optional extras to your guest. Select any services they want to
+          add.
+        </p>
+      </div>
+
+      {#if availableServices.length === 0}
+        <div
+          class="rounded-lg border border-line bg-surface-muted p-4 text-sm text-ink-muted"
+        >
+          No active services are offered for this property.
+        </div>
+      {:else}
+        <fieldset class="space-y-3">
+          <legend class="text-sm font-semibold text-ink">
+            Available services
+          </legend>
+          <p id="services-help" class="text-xs text-ink-muted">
+            Select extras to add them to the booking. Quantities can be changed
+            at any time.
+          </p>
+          <div class="grid gap-3">
+            {#each availableServices as service (service.id)}
+              {@const selected =
+                bookingForm.serviceSelections[service.id] ?? false}
+              {@const quantity =
+                bookingForm.serviceQuantities[service.id] ??
+                (selected ? "1" : "")}
+              <div
+                class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 rounded-xl border p-4 transition-colors focus-within:border-ink/40 hover:border-line-strong sm:grid-cols-[auto_minmax(0,1fr)_auto_9rem] sm:items-center {selected
+                  ? 'border-ink bg-surface-muted'
+                  : 'border-line bg-surface'}"
+              >
+                <input
+                  id={`service-${service.id}-select`}
+                  type="checkbox"
+                  checked={selected}
+                  aria-describedby={service.description
+                    ? `services-help service-${service.id}-description`
+                    : "services-help"}
+                  onchange={(event) => {
+                    if (
+                      event.currentTarget.checked &&
+                      !bookingForm.serviceQuantities[service.id]
+                    ) {
+                      bookingForm.serviceQuantities = {
+                        ...bookingForm.serviceQuantities,
+                        [service.id]: "1",
+                      };
+                    }
+                    bookingForm.serviceSelections = {
+                      ...bookingForm.serviceSelections,
+                      [service.id]: event.currentTarget.checked,
+                    };
+                    serviceQuantityErrors = {
+                      ...serviceQuantityErrors,
+                      [service.id]: "",
+                    };
+                    saveBookingProgress();
+                  }}
+                  class="mt-1 size-4 rounded border-line text-ink focus:ring-ink sm:mt-0"
+                />
+                <div class="min-w-0">
+                  <label
+                    for={`service-${service.id}-select`}
+                    class="cursor-pointer text-sm font-semibold text-ink"
+                  >
+                    {service.name}
+                  </label>
+                  {#if service.description}
+                    <p
+                      id={`service-${service.id}-description`}
+                      class="mt-1 text-xs leading-5 text-ink-muted"
+                    >
+                      {service.description}
+                    </p>
+                  {/if}
+                </div>
+                <span
+                  class="col-start-2 row-start-2 text-sm font-semibold tabular-nums text-ink sm:col-auto sm:row-auto"
+                >
+                  {formatMoney(service.priceCents)}
+                  <span class="font-normal text-ink-muted"> each</span>
+                </span>
+                <Field
+                  label={`Quantity of ${service.name}`}
+                  hint="Per booking, 1–100."
+                  error={selected ? serviceQuantityErrors[service.id] : null}
+                  required={selected}
+                  class="col-start-2 row-start-3 min-w-0 sm:col-auto sm:row-auto"
+                >
+                  {#snippet children({ id, describedBy, invalid })}
+                    <Input
+                      {id}
+                      {describedBy}
+                      type="number"
+                      min="1"
+                      max="100"
+                      step="1"
+                      value={quantity}
+                      data-booking-service-quantity={service.id}
+                      error={invalid ? serviceQuantityErrors[service.id] : null}
+                      oninput={(event) => {
+                        const nextValue = event.currentTarget.value;
+                        bookingForm.serviceQuantities = {
+                          ...bookingForm.serviceQuantities,
+                          [service.id]: nextValue,
+                        };
+                        if (selected) {
+                          serviceQuantityErrors = {
+                            ...serviceQuantityErrors,
+                            [service.id]: serviceQuantityError(nextValue) ?? "",
+                          };
+                        }
+                        saveBookingProgress();
+                      }}
+                    />
+                  {/snippet}
+                </Field>
+              </div>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
+      {#if Object.values(serviceQuantityErrors).some(Boolean)}
+        <p class="text-sm text-error" role="alert">
+          Correct the selected service quantities before continuing.
+        </p>
+      {/if}
+      <div
+        class="flex items-center justify-between rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <span class="text-ink-muted">
+          {selectedServiceCount} service{selectedServiceCount === 1 ? "" : "s"} selected
+        </span>
+        <span class="font-semibold tabular-nums text-ink">
+          {formatMoney(selectedServicesTotalCents)}
+        </span>
+      </div>
+    </div>
+  {:else if bookingStep === 4}
+    <div class="space-y-4">
+      <div>
+        <p class="text-xs text-ink-muted">Step 4: Reservation Details</p>
         <p class="mt-0.5 text-sm text-ink">
           Review the reservation summary and enter booking source or notes.
         </p>
@@ -1198,6 +1642,24 @@
             {/if}
           </span>
         </div>
+        {#if selectedServicesTotalCents > 0}
+          <div
+            class="flex items-center justify-between border-t border-line pt-2.5"
+          >
+            <span class="text-xs text-ink-muted">Services</span>
+            <span class="text-xs font-semibold text-ink">
+              {formatMoney(selectedServicesTotalCents)}
+            </span>
+          </div>
+        {/if}
+        <div
+          class="flex items-center justify-between border-t border-line pt-2.5"
+        >
+          <span class="text-xs text-ink-muted">Booking Total</span>
+          <span class="text-xs font-semibold text-ink">
+            {formatMoney(bookingGrandTotalCents)}
+          </span>
+        </div>
       </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
@@ -1208,6 +1670,7 @@
               {describedBy}
               bind:value={bookingForm.source}
               options={sourceOptions}
+              onchange={saveBookingProgress}
             />
           {/snippet}
         </Field>
@@ -1226,6 +1689,105 @@
           </Field>
         </div>
       </div>
+    </div>
+  {:else if bookingStep === 5}
+    <div class="space-y-4">
+      <div>
+        <p class="text-xs text-ink-muted">Step 5: Payment</p>
+        <p class="mt-0.5 text-sm text-ink">
+          The minimum payment is due before check-in. You can record it now or
+          later.
+        </p>
+      </div>
+      <div class="rounded-lg border border-line bg-surface-muted p-4 space-y-2">
+        <div class="flex justify-between text-sm">
+          <span class="text-ink-muted">Booking total</span>
+          <span class="font-semibold text-ink"
+            >{formatMoney(bookingGrandTotalCents)}</span
+          >
+        </div>
+        <div class="flex justify-between text-sm">
+          <span class="text-ink-muted">Minimum required payment</span>
+          <span class="font-semibold text-ink"
+            >{formatMoney(requiredDepositCents)}</span
+          >
+        </div>
+      </div>
+      <label class="flex items-start gap-2 text-sm text-ink">
+        <input
+          type="checkbox"
+          checked={bookingForm.recordInitialPayment}
+          onchange={(event) => {
+            bookingForm.recordInitialPayment = event.currentTarget.checked;
+            if (
+              bookingForm.recordInitialPayment &&
+              bookingForm.initialPaymentAmountShillings === 0
+            ) {
+              bookingForm.initialPaymentAmountShillings =
+                centsToShillings(requiredDepositCents);
+            }
+            bookingErrors = {};
+            saveBookingProgress();
+          }}
+          class="mt-0.5 size-4 rounded border-line text-ink focus:ring-ink"
+        />
+        <span>Record a payment now</span>
+      </label>
+      {#if bookingForm.recordInitialPayment}
+        <div class="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Amount received (KES)"
+            error={bookingErrors.initialPaymentAmountShillings}
+            required
+          >
+            {#snippet children({ id, describedBy, invalid })}
+              <Input
+                {id}
+                {describedBy}
+                type="number"
+                min={centsToShillings(requiredDepositCents)}
+                max={centsToShillings(bookingGrandTotalCents)}
+                step="0.01"
+                bind:value={bookingForm.initialPaymentAmountShillings}
+                error={invalid
+                  ? bookingErrors.initialPaymentAmountShillings
+                  : null}
+                oninput={saveBookingProgress}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Payment Method" required>
+            {#snippet children({ id, describedBy })}
+              <Select
+                {id}
+                {describedBy}
+                bind:value={bookingForm.paymentMethod}
+                options={[
+                  { value: "mpesa", label: "M-PESA" },
+                  { value: "cash", label: "Cash" },
+                  { value: "card", label: "Credit / Debit Card" },
+                  { value: "bank_transfer", label: "Bank Transfer" },
+                  { value: "airtel_money", label: "Airtel Money" },
+                  { value: "other", label: "Other" },
+                ]}
+              />
+            {/snippet}
+          </Field>
+          <div class="sm:col-span-2">
+            <Field label="Transaction / Receipt Reference">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  bind:value={bookingForm.transactionReferenceCode}
+                  placeholder="Optional reference"
+                  oninput={saveBookingProgress}
+                />
+              {/snippet}
+            </Field>
+          </div>
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -1251,7 +1813,7 @@
         >
           Cancel
         </Button>
-        {#if bookingStep < 3}
+        {#if bookingStep < 5}
           <Button onclick={nextBookingStep}>Next Step</Button>
         {:else}
           <Button
@@ -1279,7 +1841,9 @@
   title="Edit Booking"
   open={editingBooking !== null}
   onclose={closeEditBooking}
-  width="max-w-md"
+  totalSteps={2}
+  currentStep={editStep}
+  width="max-w-xl"
 >
   {#if editingBooking}
     <div class="space-y-3">
@@ -1304,78 +1868,127 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
-        <Field label="Adults" required>
-          {#snippet children({ id, describedBy })}
-            <Input
-              {id}
-              {describedBy}
-              type="number"
-              min="1"
-              max="20"
-              required
-              bind:value={editForm.adults}
-            />
-          {/snippet}
-        </Field>
+      {#if editStep === 1}
+        <div class="space-y-3">
+          <div>
+            <p class="text-xs text-ink-muted">Step 1: Guest & requests</p>
+            <p class="mt-0.5 text-xs text-ink-muted">
+              Room and stay dates cannot be changed after booking; cancel and
+              rebook to change them.
+            </p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <Field label="Adults" required>
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="number"
+                  min="1"
+                  max="20"
+                  required
+                  bind:value={editForm.adults}
+                />
+              {/snippet}
+            </Field>
 
-        <Field label="Children">
-          {#snippet children({ id, describedBy })}
-            <Input
-              {id}
-              {describedBy}
-              type="number"
-              min="0"
-              max="20"
-              bind:value={editForm.children}
-            />
-          {/snippet}
-        </Field>
-      </div>
+            <Field label="Children">
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="number"
+                  min="0"
+                  max="20"
+                  bind:value={editForm.children}
+                />
+              {/snippet}
+            </Field>
+          </div>
 
-      <Field label="Deposit Required (KES)">
-        {#snippet children({ id, describedBy })}
-          <Input
-            {id}
-            {describedBy}
-            type="number"
-            min="0"
-            step="0.01"
-            max="1000000"
-            bind:value={editForm.depositRequiredShillings}
-          />
-        {/snippet}
-      </Field>
+          <Field label="Special Requests">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                bind:value={editForm.specialRequests}
+                placeholder="Notes…"
+              />
+            {/snippet}
+          </Field>
+        </div>
+      {:else}
+        <div class="space-y-3">
+          <p class="text-xs text-ink-muted">
+            Step 2: Reservation & payment terms
+          </p>
+          <Field label="Reservation Source">
+            {#snippet children({ id, describedBy })}
+              <Select
+                {id}
+                {describedBy}
+                bind:value={editForm.source}
+                options={sourceOptions}
+              />
+            {/snippet}
+          </Field>
 
-      <Field label="Special Requests">
-        {#snippet children({ id, describedBy })}
-          <Input
-            {id}
-            {describedBy}
-            bind:value={editForm.specialRequests}
-            placeholder="Notes…"
-          />
-        {/snippet}
-      </Field>
+          <Field label="Minimum Payment Required (KES)">
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                type="number"
+                min="0"
+                step="0.01"
+                max="1000000"
+                bind:value={editForm.depositRequiredShillings}
+              />
+            {/snippet}
+          </Field>
+          <p class="text-xs text-ink-muted">
+            This minimum must be paid before the guest can check in.
+          </p>
+        </div>
+      {/if}
     </div>
   {/if}
 
   {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button
-        variant="secondary"
-        onclick={closeEditBooking}
-        disabled={editBusy}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={submitEditBooking}
-        loading={editBusy}
-        disabled={editBusy}
-      >
-        Save Changes
-      </Button>
+    <div class="flex items-center justify-between gap-2">
+      {#if editStep === 2}
+        <Button
+          variant="secondary"
+          onclick={() => (editStep = 1)}
+          disabled={editBusy}
+        >
+          Back
+        </Button>
+      {:else}
+        <div></div>
+      {/if}
+      <div class="flex gap-2">
+        <Button
+          variant="secondary"
+          onclick={closeEditBooking}
+          disabled={editBusy}
+        >
+          Cancel
+        </Button>
+        {#if editStep === 1}
+          <Button onclick={() => (editStep = 2)} disabled={editBusy}>
+            Next Step
+          </Button>
+        {:else}
+          <Button
+            onclick={submitEditBooking}
+            loading={editBusy}
+            disabled={editBusy}
+          >
+            Save Changes
+          </Button>
+        {/if}
+      </div>
     </div>
   {/snippet}
 </Modal>

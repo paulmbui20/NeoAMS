@@ -59,6 +59,14 @@ export const CreateDeskBooking = s.refine(
         transactionReferenceCode: s.optional(Ref),
       }),
     ),
+    services: s.optional(
+      s.array(
+        s.object({
+          serviceId: Id,
+          quantity: s.defaulted(int(1, 100), 1),
+        }),
+      ),
+    ),
   }),
   "guest",
   (v) =>
