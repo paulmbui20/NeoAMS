@@ -1,6 +1,8 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { timestamps } from "./helpers";
 
+// Global reference data shared across property countries by design; each
+// property keeps its own `country` value.
 export const counties = sqliteTable("counties", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),

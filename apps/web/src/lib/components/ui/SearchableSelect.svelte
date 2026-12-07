@@ -61,6 +61,26 @@
   let open = $state(false);
   let search = $state("");
   let activeIndex = $state(-1);
+  let popupStyle = $state("");
+
+  function updatePopupPosition() {
+    if (!triggerEl || typeof window === "undefined") return;
+    const rect = triggerEl.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const estimatedHeight = 292;
+    const openAbove = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+    const width = Math.max(rect.width, 192);
+    const left = Math.min(
+      Math.max(8, rect.left),
+      Math.max(8, window.innerWidth - width - 8),
+    );
+    if (openAbove) {
+      popupStyle = `position: fixed; left: ${left}px; bottom: ${window.innerHeight - rect.top + 4}px; width: ${width}px;`;
+    } else {
+      popupStyle = `position: fixed; left: ${left}px; top: ${rect.bottom + 4}px; width: ${width}px;`;
+    }
+  }
 
   const selectedOption = $derived(
     options.find((opt) => opt.value === value) ?? null,
@@ -107,6 +127,7 @@
   async function openMenu(initialSearch = "", preferLast = false) {
     if (disabled) return;
     search = initialSearch;
+    updatePopupPosition();
     open = true;
 
     await tick();
@@ -135,8 +156,10 @@
 
   function selectOption(opt: SelectOption) {
     if (opt.disabled) return;
-    value = opt.value;
-    onchange?.(opt.value);
+    if (opt.value !== value) {
+      value = opt.value;
+      onchange?.(opt.value);
+    }
     closeMenu(true);
   }
 
@@ -222,6 +245,7 @@
 
   function handleSearchInput() {
     activeIndex = findEdgeEnabled(false);
+    void scrollActiveIntoView();
   }
 
   $effect(() => {
@@ -231,8 +255,17 @@
         closeMenu(false);
       }
     }
+    function onViewportChange() {
+      updatePopupPosition();
+    }
     window.addEventListener("pointerdown", onPointerDown);
-    return () => window.removeEventListener("pointerdown", onPointerDown);
+    window.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
+    };
   });
 
   const heightClass = $derived(size === "sm" ? "h-8 text-xs" : "h-9 text-sm");
@@ -294,7 +327,8 @@
 
   {#if open}
     <div
-      class="absolute left-0 z-50 mt-1 w-full min-w-48 overflow-hidden rounded-md border border-line-strong bg-surface shadow-lg"
+      style={popupStyle}
+      class="z-50 overflow-hidden rounded-md border border-line-strong bg-surface shadow-lg"
     >
       <div class="border-b border-line p-1.5">
         <div class="relative flex items-center">

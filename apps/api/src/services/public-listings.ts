@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { NotFoundError } from "../core/errors";
 import type { Db } from "../db";
 import {
@@ -28,27 +28,71 @@ const publicImageUrl = (storedUrl: string) =>
     ? `/api/v1/uploads/${storedUrl.slice("/uploads/".length)}`
     : storedUrl;
 
+const foldLocation = (value: string) => value.normalize("NFKC").toLowerCase();
+
 export const createPublicListingService = ({ db }: { db: Db }) => {
+  /**
+   * Resolve one location value to at most one identity: a slug match wins,
+   * and name matches are only used when no slug matches. This keeps a value
+   * like `west-lands` from selecting one county by slug and another by name.
+   */
+  const resolveLocationIds = <
+    T extends { id: number; name: string; slug: string },
+  >(
+    rows: T[],
+    query: string,
+  ) => {
+    const needle = foldLocation(query);
+    const bySlug = rows.filter((row) => foldLocation(row.slug) === needle);
+    if (bySlug.length > 0) return bySlug.map((row) => row.id);
+    return rows
+      .filter((row) => foldLocation(row.name) === needle)
+      .map((row) => row.id);
+  };
+
+  const matchingCountyIds = (countyQuery: string) =>
+    resolveLocationIds(
+      db
+        .select({ id: counties.id, name: counties.name, slug: counties.slug })
+        .from(counties)
+        .all(),
+      countyQuery,
+    );
+
+  const matchingTownIds = (townQuery: string) =>
+    resolveLocationIds(
+      db
+        .select({ id: towns.id, name: towns.name, slug: towns.slug })
+        .from(towns)
+        .all(),
+      townQuery,
+    );
+
   const filters = (query: PublicPropertyQuery) => {
     const townFilter = query.town ?? query.city;
+    const countyIds = query.county
+      ? matchingCountyIds(query.county)
+      : undefined;
+    const townIds = townFilter ? matchingTownIds(townFilter) : undefined;
     return and(
       eq(properties.isActive, true),
       query.country ? eq(properties.country, query.country) : undefined,
-      query.county
-        ? or(
-            eq(sql`lower(${counties.slug})`, query.county.toLowerCase()),
-            eq(sql`lower(${counties.name})`, query.county.toLowerCase()),
-          )
+      countyIds !== undefined
+        ? countyIds.length > 0
+          ? inArray(properties.countyId, countyIds)
+          : sql`0 = 1`
         : undefined,
-      townFilter
-        ? or(
-            eq(sql`lower(${towns.slug})`, townFilter.toLowerCase()),
-            eq(sql`lower(${towns.name})`, townFilter.toLowerCase()),
-          )
+      townIds !== undefined
+        ? townIds.length > 0
+          ? inArray(properties.townId, townIds)
+          : sql`0 = 1`
         : undefined,
     );
   };
 
+  // The public directory only advertises locations that have at least one
+  // active listing. Locations known only from inactive properties stay out of
+  // the anonymous catalog.
   return {
     listCounties() {
       const rows = db
@@ -60,6 +104,19 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
           description: counties.description,
         })
         .from(counties)
+        .where(
+          exists(
+            db
+              .select({ id: properties.id })
+              .from(properties)
+              .where(
+                and(
+                  eq(properties.isActive, true),
+                  eq(properties.countyId, counties.id),
+                ),
+              ),
+          ),
+        )
         .orderBy(asc(counties.name), asc(counties.id))
         .all();
       return {
@@ -71,12 +128,10 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
     },
 
     listTowns(county?: string) {
-      const where = county
-        ? or(
-            eq(sql`lower(${counties.slug})`, county.toLowerCase()),
-            eq(sql`lower(${counties.name})`, county.toLowerCase()),
-          )
-        : undefined;
+      const countyIds = county ? matchingCountyIds(county) : undefined;
+      if (countyIds !== undefined && countyIds.length === 0) {
+        return { data: [] };
+      }
       const rows = db
         .select({
           id: towns.id,
@@ -90,7 +145,24 @@ export const createPublicListingService = ({ db }: { db: Db }) => {
         })
         .from(towns)
         .innerJoin(counties, eq(counties.id, towns.countyId))
-        .where(where)
+        .where(
+          and(
+            countyIds !== undefined
+              ? inArray(towns.countyId, countyIds)
+              : undefined,
+            exists(
+              db
+                .select({ id: properties.id })
+                .from(properties)
+                .where(
+                  and(
+                    eq(properties.isActive, true),
+                    eq(properties.townId, towns.id),
+                  ),
+                ),
+            ),
+          ),
+        )
         .orderBy(asc(counties.name), asc(towns.name), asc(towns.id))
         .all();
       return {

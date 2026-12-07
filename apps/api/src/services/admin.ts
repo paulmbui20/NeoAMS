@@ -28,6 +28,7 @@ import {
   properties,
   propertyStaff,
   towns,
+  user,
 } from "../db/schema";
 import type { UserRole } from "@neoams/shared";
 import type { UsersService } from "./users";
@@ -141,14 +142,18 @@ export const createAdminService = ({
     return candidate;
   };
 
-  const assertLocationPair = (countyId: number, townId: number) => {
-    const county = db
+  const assertLocationPair = (
+    countyId: number,
+    townId: number,
+    conn: Pick<Db, "select"> = db,
+  ) => {
+    const county = conn
       .select()
       .from(counties)
       .where(eq(counties.id, countyId))
       .get();
     if (!county) throw new NotFoundError("County");
-    const town = db.select().from(towns).where(eq(towns.id, townId)).get();
+    const town = conn.select().from(towns).where(eq(towns.id, townId)).get();
     if (!town) throw new NotFoundError("Town");
     if (town.countyId !== county.id) {
       throw new ValidationError(
@@ -183,6 +188,7 @@ export const createAdminService = ({
   }) => {
     assertLocationPair(input.countyId, input.townId);
 
+    const createdNewOwner = !("userId" in input.owner);
     const ownerUserId =
       "userId" in input.owner
         ? input.owner.userId
@@ -199,36 +205,56 @@ export const createAdminService = ({
     const ownerExists = users.findById(ownerUserId);
     if (!ownerExists) throw new NotFoundError("User");
 
-    const createdId = db.transaction((tx) => {
-      const property = tx
-        .insert(properties)
-        .values({
-          name: input.name,
-          slug: uniqueSlug(
-            properties,
-            input.slug ?? slugify(input.name),
-            "property",
-          ),
-          description: input.description ?? null,
-          country: input.country ?? "kenya",
-          countyId: input.countyId,
-          townId: input.townId,
-          address: input.address ?? null,
-          phone: input.phone ?? null,
-          email: input.email ?? null,
-          checkInTime: input.checkInTime ?? "19:00",
-          checkOutTime: input.checkOutTime ?? "10:00",
-          depositPercent: input.depositPercent ?? 30,
-        })
-        .returning()
-        .get();
+    let createdId: number;
+    try {
+      createdId = db.transaction((tx) => {
+        // Re-check inside the transaction so a concurrent town move cannot
+        // commit a mismatched county/town pair.
+        assertLocationPair(input.countyId, input.townId, tx);
 
-      tx.insert(propertyStaff)
-        .values({ propertyId: property.id, userId: ownerUserId, role: "owner" })
-        .run();
+        const property = tx
+          .insert(properties)
+          .values({
+            name: input.name,
+            slug: uniqueSlug(
+              properties,
+              input.slug ?? slugify(input.name),
+              "property",
+            ),
+            description: input.description ?? null,
+            country: input.country ?? "kenya",
+            countyId: input.countyId,
+            townId: input.townId,
+            address: input.address ?? null,
+            phone: input.phone ?? null,
+            email: input.email ?? null,
+            checkInTime: input.checkInTime ?? "19:00",
+            checkOutTime: input.checkOutTime ?? "10:00",
+            depositPercent: input.depositPercent ?? 30,
+          })
+          .returning()
+          .get();
 
-      return property.id;
-    });
+        tx.insert(propertyStaff)
+          .values({
+            propertyId: property.id,
+            userId: ownerUserId,
+            role: "owner",
+          })
+          .run();
+
+        return property.id;
+      });
+    } catch (error) {
+      if (createdNewOwner) {
+        try {
+          db.delete(user).where(eq(user.id, ownerUserId)).run();
+        } catch {
+          /* best-effort cleanup so the failed transaction error surfaces */
+        }
+      }
+      throw error;
+    }
 
     return getProperty(createdId);
   };

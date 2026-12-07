@@ -64,6 +64,7 @@
   let formErrors = $state<Record<string, string>>({});
   let busy = $state(false);
   let uploading = $state(false);
+  let formSession = 0;
 
   // Delete confirm
   let confirmDelete = $state<Town | null>(null);
@@ -97,20 +98,32 @@
     });
   });
 
+  async function loadAll<T>(path: string): Promise<T[]> {
+    const limit = 100;
+    const all: T[] = [];
+    let offset = 0;
+    while (true) {
+      const page = await api.get<{
+        data: T[];
+        meta?: { total?: number };
+      }>(path, { query: { limit, offset } });
+      all.push(...page.data);
+      const total = page.meta?.total ?? all.length;
+      if (all.length >= total || page.data.length === 0) return all;
+      offset += page.data.length;
+    }
+  }
+
   async function load() {
     loading = true;
     error = null;
     try {
-      const [countiesRes, townsRes] = await Promise.all([
-        api.get<{ data: County[] }>("/admin/counties", {
-          query: { limit: 100, offset: 0 },
-        }),
-        api.get<{ data: Town[] }>("/admin/towns", {
-          query: { limit: 100, offset: 0 },
-        }),
+      const [countyList, townList] = await Promise.all([
+        loadAll<County>("/admin/counties"),
+        loadAll<Town>("/admin/towns"),
       ]);
-      counties = countiesRes.data;
-      towns = townsRes.data;
+      counties = countyList;
+      towns = townList;
     } catch (err) {
       error = err instanceof ApiError ? err.friendly : "Could not load towns.";
     } finally {
@@ -119,6 +132,8 @@
   }
 
   function openCreate() {
+    formSession += 1;
+    uploading = false;
     editing = null;
     countyId = filterCountyId || (counties[0] ? String(counties[0].id) : "");
     name = "";
@@ -129,6 +144,8 @@
   }
 
   function openEdit(t: Town) {
+    formSession += 1;
+    uploading = false;
     editing = t;
     countyId = String(t.countyId);
     name = t.name;
@@ -138,7 +155,10 @@
     modalOpen = true;
   }
 
-  function closeModal() {
+  function closeModal(force = false) {
+    if (busy && !force) return;
+    formSession += 1;
+    uploading = false;
     modalOpen = false;
     editing = null;
     formErrors = {};
@@ -148,31 +168,36 @@
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    const sessionAtUpload = formSession;
     uploading = true;
     try {
       const formData = new FormData();
       formData.append("file", file);
       const saved = await api.post<{ url: string }>("/admin/uploads", formData);
+      if (sessionAtUpload !== formSession) return;
       image = saved.url;
       toast.success("Image uploaded");
     } catch (err) {
+      if (sessionAtUpload !== formSession) return;
       toast.error(
         err instanceof ApiError ? err.friendly : "Could not upload image",
       );
     } finally {
-      uploading = false;
+      if (sessionAtUpload === formSession) uploading = false;
       input.value = "";
     }
   }
 
   async function submitForm(event: Event) {
     event.preventDefault();
+    if (uploading) return;
     const errs: Record<string, string> = {};
     if (!countyId) errs.countyId = "County is required";
     if (!name.trim()) errs.name = "Town name is required";
     formErrors = errs;
     if (Object.keys(errs).length > 0) return;
 
+    const sessionAtSubmit = formSession;
     busy = true;
     try {
       const payload = {
@@ -197,7 +222,10 @@
         );
         toast.success(`Created ${created.name}`);
       }
-      closeModal();
+      if (sessionAtSubmit === formSession) {
+        busy = false;
+        closeModal();
+      }
     } catch (err) {
       toast.error(
         err instanceof ApiError ? err.friendly : "Could not save town",
@@ -224,12 +252,13 @@
     }
   }
 
-  onMount(() => {
+  onMount(async () => {
+    await session.load();
     if (!session.isAdmin) {
-      goto("/");
+      await goto("/");
       return;
     }
-    load();
+    await load();
   });
 </script>
 
@@ -251,7 +280,11 @@
         <RefreshCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
         Refresh
       </Button>
-      <Button size="sm" onclick={openCreate} disabled={counties.length === 0}>
+      <Button
+        size="sm"
+        onclick={openCreate}
+        disabled={loading || counties.length === 0}
+      >
         <Plus class="size-3.5" />
         New Town
       </Button>
@@ -372,7 +405,12 @@
         </td>
         <td class="px-4 py-3 text-right">
           <div class="inline-flex items-center gap-1.5">
-            <Button variant="ghost" size="sm" onclick={() => openEdit(town)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onclick={() => openEdit(town)}
+              disabled={loading}
+            >
               <Pencil class="size-3.5" />
               Edit
             </Button>
@@ -380,7 +418,7 @@
               variant="ghost"
               size="sm"
               onclick={() => (confirmDelete = town)}
-              disabled={town.propertyCount > 0}
+              disabled={loading || town.propertyCount > 0}
               title={town.propertyCount > 0
                 ? "Cannot delete town with properties"
                 : "Delete town"}
@@ -396,7 +434,7 @@
   <Modal
     open={modalOpen}
     title={editing ? `Edit ${editing.name}` : "New Town"}
-    onclose={closeModal}
+    onclose={() => closeModal()}
   >
     <p class="mb-3 text-xs text-ink-muted">
       {editing
@@ -456,14 +494,14 @@
                 class="flex-1"
               />
               <label
-                class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-sunken"
+                class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-sunken focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent"
               >
                 <Upload class="size-3.5" />
                 {uploading ? "Uploading..." : "Upload"}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  class="hidden"
+                  class="sr-only"
                   disabled={uploading}
                   onchange={handleFileUpload}
                 />
@@ -481,10 +519,10 @@
       </Field>
 
       <div class="flex justify-end gap-2 pt-2">
-        <Button variant="secondary" onclick={closeModal} disabled={busy}
+        <Button variant="secondary" onclick={() => closeModal()} disabled={busy}
           >Cancel</Button
         >
-        <Button type="submit" loading={busy} disabled={busy}>
+        <Button type="submit" loading={busy} disabled={busy || uploading}>
           {editing ? "Save Changes" : "Create Town"}
         </Button>
       </div>

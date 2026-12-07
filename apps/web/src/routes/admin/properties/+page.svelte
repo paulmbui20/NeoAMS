@@ -215,28 +215,38 @@
     });
   });
 
+  async function loadAll<T>(path: string): Promise<T[]> {
+    const limit = 100;
+    const all: T[] = [];
+    let offset = 0;
+    while (true) {
+      const page = await api.get<{
+        data: T[];
+        meta?: { total?: number };
+      }>(path, { query: { limit, offset } });
+      all.push(...page.data);
+      const total = page.meta?.total ?? all.length;
+      if (all.length >= total || page.data.length === 0) return all;
+      offset += page.data.length;
+    }
+  }
+
   async function load() {
     loading = true;
     error = null;
     try {
-      const [propertyResult, userResult, countyResult, townResult] =
+      const [propertyList, userResult, countyList, townList] =
         await Promise.all([
-          api.get<{ data: Property[] }>("/admin/properties", {
-            query: { limit: 100, offset: 0 },
-          }),
+          loadAll<Property>("/admin/properties"),
           api.get<{ data: Account[] }>("/admin/users", {
             query: { limit: 100, offset: 0 },
           }),
-          api.get<{ data: County[] }>("/admin/counties", {
-            query: { limit: 100, offset: 0 },
-          }),
-          api.get<{ data: Town[] }>("/admin/towns", {
-            query: { limit: 100, offset: 0 },
-          }),
+          loadAll<County>("/admin/counties"),
+          loadAll<Town>("/admin/towns"),
         ]);
-      properties = propertyResult.data;
-      counties = countyResult.data;
-      towns = townResult.data;
+      properties = propertyList;
+      counties = countyList;
+      towns = townList;
       accounts = userResult.data;
       knownOwnerAccounts = [...accounts, ...knownOwnerAccounts].filter(
         (account, index, all) =>
@@ -256,12 +266,36 @@
     }
   }
 
+  function normalizePropertyDraft(
+    saved: Partial<PropertyDraft> & { county?: string; town?: string },
+  ): PropertyDraft {
+    const countyId = saved.countyId ?? "";
+    const townId = saved.townId ?? "";
+    return {
+      name: saved.name ?? "",
+      countyId,
+      townId,
+      address: saved.address ?? "",
+      phone: saved.phone ?? "",
+      email: saved.email ?? "",
+      checkInTime: saved.checkInTime ?? "19:00",
+      checkOutTime: saved.checkOutTime ?? "10:00",
+      depositPercent: saved.depositPercent ?? 30,
+      ownerMode: saved.ownerMode ?? (accounts.length > 0 ? "existing" : "new"),
+      selectedUserId: saved.selectedUserId ?? accounts[0]?.id ?? "",
+      newOwnerName: saved.newOwnerName ?? "",
+      newOwnerEmail: saved.newOwnerEmail ?? "",
+      newOwnerPassword: saved.newOwnerPassword ?? "",
+      step: countyId && townId ? (saved.step ?? 1) : 1,
+    };
+  }
+
   function openCreateProperty() {
     editingProperty = null;
     const saved = propertyDraft.load();
     if (saved) {
-      propertyForm = saved;
-      propertyStep = saved.step || 1;
+      propertyForm = normalizePropertyDraft(saved);
+      propertyStep = propertyForm.step;
       hasRestoredDraft = true;
     } else {
       propertyForm = {

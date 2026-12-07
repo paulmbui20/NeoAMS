@@ -1,5 +1,5 @@
 // src/db/seed.ts
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createAuth } from "../auth";
 import { createDb } from "./index";
 import { env } from "../env";
@@ -162,18 +162,51 @@ export async function seed(db = createDb(env.DB_FILE_NAME)) {
     countyBySlug.set(c.slug, { id: county.id, name: county.name });
 
     for (const t of c.towns) {
-      let town = db.select().from(towns).where(eq(towns.slug, t.slug)).get();
+      let town = db
+        .select()
+        .from(towns)
+        .where(
+          and(
+            eq(towns.countyId, county.id),
+            eq(towns.slug, t.slug),
+            eq(towns.name, t.name),
+          ),
+        )
+        .get();
       if (!town) {
-        town = db
-          .insert(towns)
-          .values({
-            countyId: county.id,
-            name: t.name,
-            slug: t.slug,
-            description: t.description,
-          })
-          .returning()
-          .get();
+        // Town slugs are globally unique, so keep suffixing until the
+        // candidate is free or is exactly the town being seeded.
+        let targetSlug = t.slug;
+        let suffix = 1;
+        for (;;) {
+          const owner = db
+            .select({ countyId: towns.countyId, name: towns.name })
+            .from(towns)
+            .where(eq(towns.slug, targetSlug))
+            .get();
+          if (!owner) break;
+          if (owner.countyId === county.id && owner.name === t.name) break;
+          targetSlug = `${t.slug}-${c.slug}${suffix > 1 ? `-${suffix}` : ""}`;
+          suffix += 1;
+        }
+        town =
+          db
+            .select()
+            .from(towns)
+            .where(
+              and(eq(towns.countyId, county.id), eq(towns.slug, targetSlug)),
+            )
+            .get() ??
+          db
+            .insert(towns)
+            .values({
+              countyId: county.id,
+              name: t.name,
+              slug: targetSlug,
+              description: t.description,
+            })
+            .returning()
+            .get();
       }
       townBySlug.set(t.slug, { id: town.id, countyId: town.countyId });
     }

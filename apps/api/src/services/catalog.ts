@@ -1,11 +1,12 @@
 // src/services/catalog.ts
 // Inventory: room types, rooms, amenities and bookable services.
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../core/errors";
 import type { Db } from "../db";
 import {
   amenities,
   bookings,
+  counties,
   propertyAmenities,
   propertyImages,
   propertyUploads,
@@ -15,6 +16,7 @@ import {
   roomTypes,
   rooms,
   services,
+  towns,
 } from "../db/schema";
 import type { RoomStatus } from "@neoams/shared";
 
@@ -801,8 +803,9 @@ export const createCatalogService = ({ db }: { db: Db }) => {
     return { deleted: true, imageUrl: row.imageUrl };
   };
 
-  const isImageReferenced = (imageUrl: string) =>
-    Boolean(
+  const isImageReferenced = (imageUrl: string) => {
+    const publicPath = `/api/v1${imageUrl}`;
+    return Boolean(
       db
         .select({ id: propertyImages.id })
         .from(propertyImages)
@@ -812,8 +815,19 @@ export const createCatalogService = ({ db }: { db: Db }) => {
         .select({ id: roomTypeImages.id })
         .from(roomTypeImages)
         .where(eq(roomTypeImages.imageUrl, imageUrl))
+        .get() ??
+      db
+        .select({ id: counties.id })
+        .from(counties)
+        .where(or(eq(counties.image, imageUrl), eq(counties.image, publicPath)))
+        .get() ??
+      db
+        .select({ id: towns.id })
+        .from(towns)
+        .where(or(eq(towns.image, imageUrl), eq(towns.image, publicPath)))
         .get(),
     );
+  };
 
   const deletePropertyUpload = (propertyId: number, filename: string) => {
     const owner = db
