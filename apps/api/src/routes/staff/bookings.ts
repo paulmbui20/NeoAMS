@@ -11,6 +11,7 @@ import {
   ServiceLineParams,
   StaffCancel,
   UpdateBooking,
+  UpdateBookingService,
 } from "@neoams/shared";
 import { IdParams, parse, PropertyParams } from "@neoams/shared";
 
@@ -111,6 +112,17 @@ export const staffBookingRoutes =
         return reply
           .code(201)
           .send(booking.addService(propertyId, id, input, req.actor));
+      },
+    );
+
+    /** Change the quantity of an unpaid service line. */
+    app.patch(
+      "/bookings/:id/services/:lineId",
+      { preHandler: can("booking:write") },
+      async (req) => {
+        const { propertyId, id, lineId } = parse(ServiceLineParams, req.params);
+        const input = parse(UpdateBookingService, req.body);
+        return booking.updateService(propertyId, id, lineId, input, req.actor);
       },
     );
 

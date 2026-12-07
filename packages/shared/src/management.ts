@@ -304,6 +304,10 @@ export const AddBookingService = s.object({
   notes: s.optional(text(1, 300)),
 });
 
+export const UpdateBookingService = s.object({
+  quantity: int(1, 100),
+});
+
 /* --------------------------------------------------------------- bookings */
 
 export const UpdateBooking = s.object({

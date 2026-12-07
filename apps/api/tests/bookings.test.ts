@@ -859,6 +859,16 @@ describe("desk bookings", () => {
     expect(added.json().services.length).toBe(1);
     expect(added.json().services[0].subtotalCents).toBe(30_000);
 
+    const updated = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${added.json().services[0].id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { quantity: 3 },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().services[0].quantity).toBe(3);
+    expect(updated.json().services[0].subtotalCents).toBe(45_000);
+
     const removed = await ctx.app.inject({
       method: "DELETE",
       url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${added.json().services[0].id}`,
@@ -866,6 +876,234 @@ describe("desk bookings", () => {
     });
     expect(removed.statusCode).toBe(200);
     expect(removed.json().services.length).toBe(0);
+  });
+
+  it("keeps a service when removing it would undercut a pending proof", async () => {
+    const service = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Pending Proof Shuttle", priceCents: 20_000 },
+    });
+    const guestId = await newGuest("Proof", "Removal", "+254700000128");
+    const created = await newBooking(guestId, "2033-01-01", "2033-01-03");
+    const added = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { serviceId: service.json().id },
+    });
+    const lineId = added.json().services[0].id as number;
+
+    const proof = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/public/bookings/${created.booking.bookingReferenceCode}/payments`,
+      headers: { "content-type": "application/json" },
+      payload: {
+        phone: "+254700000128",
+        amountCents: 210_000,
+        paymentMethod: "mpesa",
+        transactionReferenceCode: "PROOF-REMOVE-SERVICE",
+      },
+    });
+    expect(proof.statusCode).toBe(201);
+
+    const removed = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${lineId}`,
+      headers: { cookie },
+    });
+    expect(removed.statusCode).toBe(409);
+    expect(removed.json().error.code).toBe("PAYMENT_EXCEEDS_BALANCE");
+    const detail = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}`,
+      headers: { cookie },
+    });
+    expect(detail.json().services).toHaveLength(1);
+  });
+
+  it("allows a service increase when it restores balance for a pending proof", async () => {
+    const service = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Balance Restore Shuttle", priceCents: 20_000 },
+    });
+    const guestId = await newGuest("Proof", "Increase", "+254700000129");
+    const created = await newBooking(guestId, "2033-02-01", "2033-02-03");
+    const added = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { serviceId: service.json().id },
+    });
+    const lineId = added.json().services[0].id as number;
+
+    const proof = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/public/bookings/${created.booking.bookingReferenceCode}/payments`,
+      headers: { "content-type": "application/json" },
+      payload: {
+        phone: "+254700000129",
+        amountCents: 210_000,
+        paymentMethod: "mpesa",
+        transactionReferenceCode: "PROOF-INCREASE-SERVICE",
+      },
+    });
+    expect(proof.statusCode).toBe(201);
+
+    const payment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/payments`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        type: "payment",
+        amountCents: 30_000,
+        paymentMethod: "cash",
+      },
+    });
+    expect(payment.statusCode).toBe(201);
+
+    const updated = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${lineId}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { quantity: 3 },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().services[0].subtotalCents).toBe(60_000);
+  });
+
+  it("requires a refund before changing or removing a paid service", async () => {
+    const service = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Paid Shuttle", priceCents: 15_000 },
+    });
+    const guestId = await newGuest("Pax", "Paid", "+254700000127");
+    const created = await newBooking(guestId, "2027-07-25", "2027-07-27");
+    const added = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { serviceId: service.json().id },
+    });
+    const lineId = added.json().services[0].id as number;
+    const payment = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/payments`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        type: "payment",
+        amountCents: created.booking.totalCostCents + 5_000,
+        paymentMethod: "cash",
+      },
+    });
+    expect(payment.statusCode).toBe(201);
+
+    const detail = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}`,
+      headers: { cookie },
+    });
+    expect(detail.json().services[0].paidCents).toBe(5_000);
+
+    const updated = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${lineId}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { quantity: 2 },
+    });
+    expect(updated.statusCode).toBe(409);
+    expect(updated.json().error.code).toBe("SERVICE_ALREADY_PAID");
+    expect(updated.json().error.message).toContain("refund");
+
+    const removed = await ctx.app.inject({
+      method: "DELETE",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services/${lineId}`,
+      headers: { cookie },
+    });
+    expect(removed.statusCode).toBe(409);
+    expect(removed.json().error.code).toBe("SERVICE_ALREADY_PAID");
+  });
+
+  it("does not allow a historical refund to authorize a post-checkout increase", async () => {
+    const service = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { name: "Closed Booking Shuttle", priceCents: 20_000 },
+    });
+    const guestId = await newGuest("Closed", "Increase", "+254700000130");
+    const created = await newBooking(guestId, "2033-03-01", "2033-03-03");
+    const added = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/services`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { serviceId: service.json().id },
+    });
+    const lineId = added.json().services[0].id as number;
+    const deposit = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/bookings/${created.booking.id}/payments`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        type: "deposit",
+        amountCents: created.booking.depositRequiredCents,
+        paymentMethod: "cash",
+      },
+    });
+    expect(deposit.statusCode).toBe(201);
+    const payment = ctx.db
+      .select()
+      .from(payments)
+      .where(eq(payments.bookingId, created.booking.id))
+      .get()!;
+
+    const path = `/api/v1/properties/${propertyId}/bookings/${created.booking.id}`;
+    expect(
+      (
+        await ctx.app.inject({
+          method: "POST",
+          url: `${path}/check-in`,
+          headers: { cookie },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await ctx.app.inject({
+          method: "POST",
+          url: `${path}/check-out`,
+          headers: { cookie },
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const refund = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/properties/${propertyId}/payments/${payment.id}/refund`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        amountCents: 1_000,
+        paymentMethod: "cash",
+        reason: "Unrelated room charge correction",
+      },
+    });
+    expect(refund.statusCode).toBe(201);
+
+    const updated = await ctx.app.inject({
+      method: "PATCH",
+      url: `${path}/services/${lineId}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { quantity: 2 },
+    });
+    expect(updated.statusCode).toBe(422);
+    expect(updated.json().error.code).toBe("BOOKING_CLOSED");
+
+    ctx.db.update(rooms).set({ status: "available" }).run();
   });
 
   it("refuses a service from another property", async () => {
