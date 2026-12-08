@@ -101,6 +101,7 @@ Dokploy host before updating to the non-root API image:
 
 ```bash
 docker compose -f docker-compose.dokploy.yml run --rm --no-deps --user 0 \
+  --cap-add CHOWN --cap-add DAC_OVERRIDE \
   --entrypoint chown api -R bun:bun /data
 ```
 

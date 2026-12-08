@@ -60,7 +60,6 @@ providers:
 certificatesResolvers:
   letsencrypt:
     acme:
-      email: you@example.com
       storage: /letsencrypt/acme.json
       # While testing, uncomment to avoid Let's Encrypt rate limits:
       # caServer: https://acme-staging-v02.api.letsencrypt.org/directory

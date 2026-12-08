@@ -69,7 +69,7 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 docker compose -f docker-compose.yml config >/dev/null
-TAG="$(grep '^IMAGE_TAG=' .env | cut -d= -f2)"
+TAG="$(sed -n 's/^IMAGE_TAG=//p' .env | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]')"
 ./deploy.sh "$TAG"
-DOMAIN="$(grep '^DOMAIN=' .env | cut -d= -f2)"
+DOMAIN="$(sed -n 's/^DOMAIN=//p' .env | sed 's/[[:space:]]*#.*//' | tr -d '[:space:]')"
 echo "Open https://${DOMAIN}/setup and use SETUP_TOKEN from .env to create the first administrator."
