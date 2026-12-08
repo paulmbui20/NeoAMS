@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 TAG="${1:-${IMAGE_TAG:-production}}"
 [[ "$TAG" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Invalid image tag: $TAG" >&2; exit 1; }
 [ -f .env ] || { echo ".env is missing"; exit 1; }
+unset IMAGE_TAG WATCHTOWER_ENABLED
 
 set_tag() {
   local watchtower_enabled=false

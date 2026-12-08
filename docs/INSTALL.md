@@ -159,6 +159,12 @@ the VPS by setting `IMAGE_TAG=sha-<short-commit>` and
 `docker compose up -d api web`. Image rollback does not reverse SQLite
 migrations.
 
+For Dokploy, change `IMAGE_TAG` to `sha-<short-commit>` in the project's
+environment, set `WATCHTOWER_ENABLED=false` in that environment where
+Watchtower runs, and redeploy the project. To resume automatic updates, restore
+`IMAGE_TAG=production` and `WATCHTOWER_ENABLED=true` in the same environment,
+then redeploy.
+
 The API Dockerfile compiles TypeScript into a minified standalone Bun binary;
 the runtime image contains that binary and SQL migrations only. The web build
 disables source maps, removes any emitted `.map` files, and copies only the
@@ -291,9 +297,13 @@ docker compose run --rm --no-deps --entrypoint sh api -c \
    rm -f "$STAGED"
    cp "$SRC" "$STAGED"
    bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"$STAGED\", { readonly: true }); const r = db.query(\"PRAGMA integrity_check\").get(); db.close(); if (!r || r.integrity_check !== \"ok\") process.exit(1)"
-   cp /data/neoams.sqlite /data/neoams.sqlite.before-restore
-   mv "$STAGED" /data/neoams.sqlite
-   rm -f /data/neoams.sqlite-wal /data/neoams.sqlite-shm'
+   if [ -f /data/neoams.sqlite ]; then
+     rm -f /data/neoams.sqlite.before-restore.tmp
+     bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"/data/neoams.sqlite\"); db.run(\"VACUUM INTO '\''/data/neoams.sqlite.before-restore.tmp'\''\"); db.close()"
+     mv /data/neoams.sqlite.before-restore.tmp /data/neoams.sqlite.before-restore
+   fi
+   rm -f /data/neoams.sqlite-wal /data/neoams.sqlite-shm
+   mv "$STAGED" /data/neoams.sqlite'
 docker compose start api
 ```
 
