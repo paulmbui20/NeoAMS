@@ -284,28 +284,53 @@ scripts/restore.sh backups/neoams-20261118-120000 apps/api/neoams.sqlite
 The database that was replaced is kept as `neoams.sqlite.before-restore`, so
 a bad restore can be undone.
 
-For a Compose production install, stop the API and copy a named snapshot from
-the persistent volume before starting it again:
+For a Compose production install, stop Watchtower first and wait for that
+command to finish, then stop the API. This prevents an update from replacing
+the API while the restore uses its volume. Keep Watchtower stopped until the
+restored API is healthy. Each attempt creates a unique recovery directory under
+`/data/neoams-before-restore.*`; it contains raw copies of the database and any
+WAL/SHM files, plus a consistent SQLite snapshot when the database is readable.
+Do not delete these recovery directories until the restored API is confirmed
+healthy.
 
 ```bash
+docker compose stop watchtower
 docker compose stop api
 docker compose run --rm --no-deps --entrypoint sh api -c \
   'set -eu
    SRC=/data/backups/neoams-YYYYMMDD-HHMMSS.sqlite
    STAGED=/data/neoams.sqlite.restore
    test -f "$SRC"
-   rm -f "$STAGED"
+   rm -f "$STAGED" "$STAGED-wal" "$STAGED-shm"
    cp "$SRC" "$STAGED"
    bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"$STAGED\", { readonly: true }); const r = db.query(\"PRAGMA integrity_check\").get(); db.close(); if (!r || r.integrity_check !== \"ok\") process.exit(1)"
-   if [ -f /data/neoams.sqlite ]; then
-     rm -f /data/neoams.sqlite.before-restore.tmp
-     bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"/data/neoams.sqlite\"); db.run(\"VACUUM INTO '\''/data/neoams.sqlite.before-restore.tmp'\''\"); db.close()"
-     mv /data/neoams.sqlite.before-restore.tmp /data/neoams.sqlite.before-restore
+   if [ -f /data/neoams.sqlite ] || [ -f /data/neoams.sqlite-wal ] || [ -f /data/neoams.sqlite-shm ]; then
+     BACKUP_DIR="$(mktemp -d /data/neoams-before-restore.XXXXXX)"
+     if [ -f /data/neoams.sqlite ]; then
+       cp -p /data/neoams.sqlite "$BACKUP_DIR/neoams.sqlite.raw"
+     fi
+     for suffix in -wal -shm; do
+       if [ -f "/data/neoams.sqlite$suffix" ]; then
+         cp -p "/data/neoams.sqlite$suffix" "$BACKUP_DIR/neoams.sqlite$suffix.raw"
+       fi
+     done
+     if [ -f /data/neoams.sqlite ]; then
+       if bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"/data/neoams.sqlite\"); db.run(\"VACUUM INTO '\''$BACKUP_DIR/neoams.sqlite'\''\"); db.close()"; then
+         echo "consistent recovery snapshot saved in $BACKUP_DIR"
+       else
+         echo "warning: logical snapshot failed; raw database files are preserved in $BACKUP_DIR" >&2
+       fi
+     fi
    fi
    rm -f /data/neoams.sqlite-wal /data/neoams.sqlite-shm
    mv "$STAGED" /data/neoams.sqlite'
-docker compose start api
+docker compose up -d --wait api &&
+  docker compose start watchtower
 ```
+
+If the live database is corrupt, the logical snapshot may fail; the procedure
+keeps its raw files and continues with the already-validated restore. The API
+must pass its health check before Watchtower is started.
 
 ### A nightly backup
 
