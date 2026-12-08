@@ -55,7 +55,7 @@ jobs:
 
       # 1) Build one local image (amd64) so it can be scanned before anything is pushed.
       - name: Build for scanning
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -75,7 +75,7 @@ jobs:
 
       # 2) Publish. Layers come from the cache, so this is fast.
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
