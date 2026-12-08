@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "neoams",
+      "devDependencies": {
+        "typescript": "^7",
+      },
     },
     "apps/api": {
       "name": "neoams-api",

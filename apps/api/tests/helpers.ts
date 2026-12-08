@@ -2,7 +2,7 @@
 // Shared test harness: a throwaway database with the real schema applied,
 // an app instance built from it, and helpers for authenticated requests.
 import { Database } from "bun:sqlite";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
@@ -59,6 +59,7 @@ export function migrate(file: string): void {
 let template: string | null = null;
 function getTemplate(): string {
   if (template) return template;
+  mkdirSync("/tmp/opencode", { recursive: true });
   const file = `/tmp/opencode/neoams-template-${process.pid}.sqlite`;
   try {
     require("node:fs").unlinkSync(file);

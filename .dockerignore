@@ -17,3 +17,7 @@ uploads
 diff.txt
 docs/images
 uploads/
+.env
+**/.env
+.env.*
+!.env.example
