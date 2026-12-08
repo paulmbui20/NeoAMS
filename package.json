@@ -10,5 +10,8 @@
     "test": "bun run --filter 'neoams-api' test",
     "check": "bun run --filter '*' check",
     "fmt": "bun fmt"
+  },
+  "devDependencies": {
+    "typescript": "^7"
   }
 }
