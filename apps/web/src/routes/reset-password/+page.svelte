@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { api, ApiError } from "$lib/api/client";
   import Alert from "$lib/components/ui/Alert.svelte";
@@ -12,8 +14,13 @@
   let busy = $state(false);
   let done = $state(false);
   let error = $state<string | null>(null);
-  const token = $derived(page.url.searchParams.get("token"));
-  const invalidLink = $derived(!token || page.url.searchParams.has("error"));
+  const token = $state(page.url.searchParams.get("token"));
+  const invalidLink = $state(!token || page.url.searchParams.has("error"));
+
+  onMount(() => {
+    // Keep the token in memory only; remove it from browser history/referrers.
+    if (page.url.search) replaceState(page.url.pathname, page.state);
+  });
 
   async function reset(event: SubmitEvent) {
     event.preventDefault();
@@ -33,6 +40,8 @@
         newPassword: password,
       });
       done = true;
+      password = "";
+      confirmPassword = "";
     } catch (err) {
       error =
         err instanceof ApiError
@@ -43,6 +52,10 @@
     }
   }
 </script>
+
+<svelte:head>
+  <meta name="referrer" content="no-referrer" />
+</svelte:head>
 
 <div class="flex min-h-dvh items-center justify-center px-4 py-12">
   <div class="w-full max-w-sm">

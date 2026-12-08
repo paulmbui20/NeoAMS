@@ -9,6 +9,7 @@ import { buildApp } from "../src/app";
 import { createContainer } from "../src/container";
 import { createDb, type Db } from "../src/db";
 import type { Env } from "../src/env";
+import type { PasswordResetEmailDependencies } from "../src/services/password-reset-email";
 import { eq } from "drizzle-orm";
 import {
   counties,
@@ -86,7 +87,10 @@ export type TestCtx = {
 let counter = 0;
 
 /** A fresh database + app. Call `close()` in afterAll. */
-export function createTestCtx(overrides: Partial<Env> = {}): TestCtx {
+export function createTestCtx(
+  overrides: Partial<Env> = {},
+  passwordResetEmailDependencies?: PasswordResetEmailDependencies,
+): TestCtx {
   counter += 1;
   const file = `/tmp/opencode/neoams-test-${process.pid}-${counter}.sqlite`;
   try {
@@ -116,7 +120,12 @@ export function createTestCtx(overrides: Partial<Env> = {}): TestCtx {
     ...overrides,
   } as Env;
 
-  const container = createContainer(env, createDb(file));
+  const container = createContainer(
+    env,
+    createDb(file),
+    undefined,
+    passwordResetEmailDependencies,
+  );
   const app = buildApp(container);
   return {
     app,
@@ -127,7 +136,11 @@ export function createTestCtx(overrides: Partial<Env> = {}): TestCtx {
     env,
     file,
     close: async () => {
-      await app.close();
+      try {
+        await app.close();
+      } finally {
+        container.services.passwordResetEmail.close();
+      }
     },
   };
 }

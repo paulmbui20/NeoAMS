@@ -2,10 +2,30 @@
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyPluginAsync } from "fastify";
 import type { Auth } from "../auth";
+import type { PasswordResetEmailService } from "../services/password-reset-email";
 
 export const authRoutes =
-  (auth: Auth): FastifyPluginAsync =>
+  (
+    auth: Auth,
+    passwordResetEmail: PasswordResetEmailService,
+  ): FastifyPluginAsync =>
   async (app) => {
+    // Reject before Better Auth looks up the account. This keeps the missing
+    // SMTP response identical for known and unknown email addresses.
+    if (!passwordResetEmail.isConfigured()) {
+      app.post(
+        "/api/auth/request-password-reset",
+        {
+          config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+        },
+        async (_request, reply) =>
+          reply.code(503).send({
+            code: "PASSWORD_RESET_UNAVAILABLE",
+            message: "Password reset email delivery is not configured.",
+          }),
+      );
+    }
+
     app.route({
       method: ["GET", "POST"],
       url: "/api/auth/*",
