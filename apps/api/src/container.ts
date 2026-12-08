@@ -1,5 +1,6 @@
 // src/container.ts  (the only place that wires things together)
 import { createAuth } from "./auth";
+import { createPasswordResetEmailService } from "./services/password-reset-email";
 import { systemClock } from "./core/clock";
 import { LocalStorage } from "./core/storage";
 import { createDb, type Db } from "./db";
@@ -27,7 +28,8 @@ export function createContainer(
 ) {
   const audit = createAuditService();
   const access = createAccessService({ db });
-  const auth = createAuth(db, env);
+  const passwordResetEmail = createPasswordResetEmailService(env);
+  const auth = createAuth(db, env, passwordResetEmail);
   const storage = new LocalStorage(env.UPLOAD_DIR);
   const users = createUsersService({ db, auth });
   const admin = createAdminService({ db, users });
@@ -79,6 +81,7 @@ export function createContainer(
       publicListings,
       receipt,
       users,
+      passwordResetEmail,
     },
   };
 }

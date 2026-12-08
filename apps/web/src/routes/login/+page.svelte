@@ -121,6 +121,12 @@
       </div>
     </form>
 
+    <p class="mt-4 text-center text-sm">
+      <a class="text-accent hover:underline" href="/forgot-password"
+        >Forgot your password?</a
+      >
+    </p>
+
     <p class="mt-6 text-center text-xs text-ink-muted">
       Accounts are created by an administrator. There is no public sign-up.
     </p>

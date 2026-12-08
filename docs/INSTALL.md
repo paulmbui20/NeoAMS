@@ -75,18 +75,23 @@ installs. For Dokploy, enter the same values in the Dokploy Compose project's
 environment panel. Use a hostname without a scheme or trailing slash for
 `DOMAIN`; use the matching HTTPS origin for `PUBLIC_URL`.
 
-| Variable                   | Required     | Correct value / effect                                                                                                                   |
-| -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `DOMAIN`                   | Yes          | Public DNS hostname only, e.g. `lodge.example.com`. Traefik uses this to match requests.                                                 |
-| `PUBLIC_URL`               | Yes          | Exactly `https://<DOMAIN>`, with no trailing slash. API origin checks, Better Auth cookies, and web `ORIGIN` depend on this exact match. |
-| `DOCKERHUB_USERNAME`       | Yes          | Docker Hub namespace containing both `neoams-api` and `neoams-web`. The repos must be public for passwordless VPS pulls.                 |
-| `IMAGE_TAG`                | Yes          | `production` for automatic Watchtower updates. `sha-<short-commit>` pins a fixed image and stops following the moving channel.           |
-| `WATCHTOWER_ENABLED`       | No           | Set `true` for `production`; set `false` for a pinned tag. The installer sets this automatically.                                        |
-| `BETTER_AUTH_SECRET`       | Yes          | Generated 64-character hex secret. Keep stable; changing it invalidates sessions and signed receipts.                                    |
-| `SETUP_TOKEN`              | Yes          | Generated one-time setup gate. Keep private and use it on `/setup` for the initial admin.                                                |
-| `ACME_EMAIL`               | Raw VPS only | Email for Let's Encrypt certificate notices.                                                                                             |
-| `CF_DNS_API_TOKEN`         | Raw VPS only | Cloudflare token scoped to the zone with DNS Edit and Zone Read. Used only for DNS-01 certificate issuance.                              |
-| `WATCHTOWER_POLL_INTERVAL` | No           | Seconds between registry checks; default `300` (five minutes).                                                                           |
+| Variable                      | Required     | Correct value / effect                                                                                                                   |
+| ----------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `DOMAIN`                      | Yes          | Public DNS hostname only, e.g. `lodge.example.com`. Traefik uses this to match requests.                                                 |
+| `PUBLIC_URL`                  | Yes          | Exactly `https://<DOMAIN>`, with no trailing slash. API origin checks, Better Auth cookies, and web `ORIGIN` depend on this exact match. |
+| `DOCKERHUB_USERNAME`          | Yes          | Docker Hub namespace containing both `neoams-api` and `neoams-web`. The repos must be public for passwordless VPS pulls.                 |
+| `IMAGE_TAG`                   | Yes          | `production` for automatic Watchtower updates. `sha-<short-commit>` pins a fixed image and stops following the moving channel.           |
+| `WATCHTOWER_ENABLED`          | No           | Set `true` for `production`; set `false` for a pinned tag. The installer sets this automatically.                                        |
+| `BETTER_AUTH_SECRET`          | Yes          | Generated 64-character hex secret. Keep stable; changing it invalidates sessions and signed receipts.                                    |
+| `SETUP_TOKEN`                 | Yes          | Generated one-time setup gate. Keep private and use it on `/setup` for the initial admin.                                                |
+| `SMTP_HOST`                   | No           | SMTP hostname. Set this with `SMTP_FROM` to enable password-reset emails.                                                                |
+| `SMTP_FROM`                   | No           | Sender address for password-reset messages; required when `SMTP_HOST` is set.                                                            |
+| `SMTP_PORT`                   | No           | SMTP port; defaults to `587`. Port `465` automatically enables TLS.                                                                      |
+| `SMTP_SECURE`                 | No           | Set `true` to use TLS for other ports.                                                                                                   |
+| `SMTP_USER` / `SMTP_PASSWORD` | No           | Optional SMTP credentials. Configure both together or leave both empty.                                                                  |
+| `ACME_EMAIL`                  | Raw VPS only | Email for Let's Encrypt certificate notices.                                                                                             |
+| `CF_DNS_API_TOKEN`            | Raw VPS only | Cloudflare token scoped to the zone with DNS Edit and Zone Read. Used only for DNS-01 certificate issuance.                              |
+| `WATCHTOWER_POLL_INTERVAL`    | No           | Seconds between registry checks; default `300` (five minutes).                                                                           |
 
 The Compose files set the API's `DB_FILE_NAME`, `UPLOAD_DIR`, `PORT`,
 `BETTER_AUTH_URL`, `FRONTEND_URL`, `TRUST_PROXY`, and `SETUP_TOKEN`. They set
@@ -94,6 +99,13 @@ the web's `ORIGIN`, `PORT`, and `HOST`. Do not add a trailing slash to
 `PUBLIC_URL`. Avoid quotes or inline comments in entered values; Compose `.env`
 files have their own interpolation rules. Raw VPS `.env` is mode `600` and is
 gitignored.
+
+When SMTP is configured, the API runs the Bunqueue worker inside the API
+process; no separate worker container or command is needed. Jobs persist on the
+API's `/data` volume and resume after an API restart. Add the optional SMTP
+variables above to the raw VPS `.env` or Dokploy environment to enable delivery.
+Without SMTP configuration, password-reset requests for existing accounts
+return an error.
 
 The API runs as the `bun` user. The raw VPS script fixes `/data` ownership
 before starting the image, including for volumes created by an older

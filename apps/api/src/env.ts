@@ -27,6 +27,13 @@ const Env = s.type({
   FRONTEND_URL: s.string(),
   BETTER_AUTH_SECRET: s.string(),
   BETTER_AUTH_URL: s.string(),
+  SMTP_HOST: s.optional(s.string()),
+  SMTP_PORT: int(587),
+  SMTP_SECURE: bool(false),
+  SMTP_USER: s.optional(s.string()),
+  SMTP_PASSWORD: s.optional(s.string()),
+  SMTP_FROM: s.optional(s.string()),
+  BUNQUEUE_DATA_PATH: s.optional(s.string()),
   PORT: int(3000),
   TRUST_PROXY: bool(false), // true when behind Traefik/nginx, so IPs (rate limit, audit) are real
   BOOKING_HOLD_MINUTES: int(120), // how long an unpaid online booking holds its room

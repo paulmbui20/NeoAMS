@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
+    "@types/nodemailer": "^8.0.2",
     "drizzle-kit": "^1.0.0-rc.5"
   },
   "peerDependencies": {
@@ -28,10 +29,12 @@
     "@neoams/shared": "workspace:*",
     "@scalar/fastify-api-reference": "^1.79.0",
     "better-auth": "^1.7.25",
+    "bunqueue": "^2.9.26",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^1.0.0-rc.5",
     "fastify": "^5.12.8",
     "fastify-cli": "^8.0.3",
+    "nodemailer": "^10.6.4",
     "superstruct": "^2.0.2"
   }
 }

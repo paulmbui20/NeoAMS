@@ -125,10 +125,14 @@ export async function request<T = unknown>(
   if (!response.ok) {
     const errorBody = parsed as ApiErrorBody | undefined;
     const error = errorBody?.error;
+    const betterAuthError = parsed as
+      { code?: string; message?: string } | undefined;
     throw new ApiError(
       response.status,
-      error?.code ?? "UNEXPECTED",
-      error?.message ?? `The request failed (${response.status})`,
+      error?.code ?? betterAuthError?.code ?? "UNEXPECTED",
+      error?.message ??
+        betterAuthError?.message ??
+        `The request failed (${response.status})`,
       error?.details,
       error?.requestId,
     );

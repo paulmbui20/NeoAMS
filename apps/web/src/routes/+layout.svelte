@@ -24,6 +24,8 @@
   // The pages that stand on their own: no navigation, no frame.
   const bare = $derived(
     page.url.pathname === "/login" ||
+      page.url.pathname === "/forgot-password" ||
+      page.url.pathname === "/reset-password" ||
       page.url.pathname === "/setup" ||
       page.url.pathname === "/change-password",
   );
@@ -55,7 +57,12 @@
 
     if (!session.isSignedIn) {
       // The two entry pages are the only places a signed-out person may be.
-      if (path === "/login" || path === "/setup") return;
+      if (
+        ["/login", "/forgot-password", "/reset-password", "/setup"].includes(
+          path,
+        )
+      )
+        return;
       // A system that has never been installed asks for its first
       // administrator before anything else.
       void setupStatus()

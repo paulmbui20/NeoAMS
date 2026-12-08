@@ -140,6 +140,8 @@ the session cookie needs no special handling.
 | :----------------- | :------------------------------------------------------------------------------------ |
 | `/setup`           | The first run: it creates the first administrator, and then closes.                   |
 | `/login`           | Signing in.                                                                           |
+| `/forgot-password` | Requesting a password reset link by email.                                            |
+| `/reset-password`  | Choosing a new password from a reset link.                                            |
 | `/change-password` | Changing one's own password; everybody with a temporary one lands here.               |
 | `/`                | Today: arrivals, departures, the people in house, and the rooms to clean.             |
 | `/bookings`        | The bookings of the property, searchable by reference, name or phone.                 |

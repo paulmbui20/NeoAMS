@@ -5,13 +5,24 @@ import { admin } from "better-auth/plugins";
 import type { Db } from "./db";
 import * as schema from "./db/schema";
 import type { Env } from "./env";
+import type { PasswordResetEmailService } from "./services/password-reset-email";
 
-export const createAuth = (db: Db, env: Env) =>
+export const createAuth = (
+  db: Db,
+  env: Env,
+  passwordResetEmail?: PasswordResetEmailService,
+) =>
   betterAuth({
     database: drizzleAdapter(db, { provider: "sqlite", schema }),
     emailAndPassword: {
       enabled: true,
       disableSignUp: true, // Disable public sign-ups as per spec
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        if (!passwordResetEmail)
+          throw new Error("Password reset email delivery is unavailable.");
+        await passwordResetEmail.enqueue({ to: user.email, url });
+      },
     },
     trustedOrigins: [
       env.FRONTEND_URL,
@@ -49,6 +60,7 @@ export const createAuth = (db: Db, env: Env) =>
       customRules: {
         "/sign-in/email": { window: 60, max: env.RATE_LIMIT_SIGN_IN_MAX },
         "/sign-up/email": { window: 60, max: 5 },
+        "/request-password-reset": { window: 60, max: 5 },
         "/change-password": { window: 60, max: 10 },
       },
     },
