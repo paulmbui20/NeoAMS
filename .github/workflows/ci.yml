@@ -30,9 +30,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # tests/helpers.ts writes its template database here
-      - run: mkdir -p /tmp/opencode
-
       - name: Typecheck (api, shared, web)
         run: bun run check
 
