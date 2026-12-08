@@ -16,13 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.x # keep in step with the Dockerfiles (oven/bun:1.4)
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
 
       - name: Build API image
@@ -68,6 +68,13 @@ jobs:
           tags: neoams-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+
+      - name: Check runtime images contain no app sources or source maps
+        run: |
+          for image in neoams-api:ci neoams-web:ci; do
+            docker run --rm --entrypoint sh "$image" -c \
+              'test -z "$(find /app -type f \( -name "*.ts" -o -name "*.svelte" -o -name "*.map" \) -print | head -n 1)"'
+          done
 
       - name: Boot both images and probe them
         run: |

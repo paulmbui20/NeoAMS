@@ -44,4 +44,9 @@ export default defineConfig({
   build: {
     sourcemap: false,
   },
+  // Keep installed package sources out of the runtime image. The adapter
+  // output is self-contained and the runtime stage only needs build/.
+  ssr: {
+    noExternal: true,
+  },
 });

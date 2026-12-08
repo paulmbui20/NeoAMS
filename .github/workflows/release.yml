@@ -32,7 +32,7 @@ jobs:
     env:
       IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/neoams-${{ matrix.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
@@ -50,6 +50,7 @@ jobs:
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=production,enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}
 
       # 1) Build one local image (amd64) so it can be scanned before anything is pushed.
@@ -85,39 +86,3 @@ jobs:
           provenance: true
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-
-  deploy:
-    needs: images
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: production
-      cancel-in-progress: false
-    environment:
-      name: production
-      url: https://${{ vars.DOMAIN }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure SSH
-        env:
-          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-
-      - name: Sync deploy files (never touches .env)
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          rsync -az --exclude '.env' deploy/prod/ "$TARGET:/opt/neoams/"
-
-      - name: Deploy the exact commit that was just built
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          TAG="sha-${GITHUB_SHA::7}"
-          ssh "$TARGET" "chmod +x /opt/neoams/*.sh && /opt/neoams/deploy.sh $TAG"
