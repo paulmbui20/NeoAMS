@@ -66,7 +66,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
       - name: Trivy scan (fail on fixable CRITICAL)
-        uses: aquasecurity/trivy-action@v0.28.0 # pin to the current release
+        uses: aquasecurity/trivy-action@v0.36.0 # pin to the current release
         with:
           image-ref: scan/${{ matrix.name }}:${{ github.sha }}
           severity: CRITICAL
