@@ -1,6 +1,6 @@
 services:
   data-init:
-    restart: 'no'
+    restart: "no"
     entrypoint:
       - chown
       - -R
