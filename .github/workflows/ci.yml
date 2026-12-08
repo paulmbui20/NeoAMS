@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # reused by release.yml
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x # keep in step with the Dockerfiles (oven/bun:1.4)
+
+      - uses: actions/cache@v5
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Typecheck (api, shared, web)
+        run: bun run check
+
+      - name: API tests
+        run: bun run test
+
+      - name: Web production build
+        run: bun run --filter neoams-web build
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          load: true
+          tags: neoams-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          tags: neoams-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Check runtime images contain no app sources or source maps
+        run: |
+          for image in neoams-api:ci neoams-web:ci; do
+            docker run --rm --entrypoint sh "$image" -c \
+              'test -z "$(find /app -type f \( -name "*.ts" -o -name "*.svelte" -o -name "*.map" \) -print | head -n 1)"'
+          done
+
+      - name: Boot both images and probe them
+        run: |
+          docker run -d --name api -p 3000:3000 \
+            -e BETTER_AUTH_SECRET=ci-secret-0123456789abcdef0123456789abcdef \
+            -e BETTER_AUTH_URL=http://localhost:3000 \
+            -e FRONTEND_URL=http://localhost:3000 \
+            neoams-api:ci
+          docker run -d --name web -p 3001:3000 \
+            -e ORIGIN=http://localhost:3001 neoams-web:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3000/api/v1/setup/status && break
+            sleep 2
+          done
+          curl -fsS http://localhost:3000/api/v1/setup/status | grep -q needsSetup
+          curl -fsS -o /dev/null http://localhost:3001/
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker logs api || true
+          docker logs web || true

@@ -1,0 +1,87 @@
+name: neoams
+
+# Dokploy supplies the public reverse proxy and TLS. In the Dokploy project,
+# route the same hostname to web:3000 and use /api, /uploads and /reference
+# path rules for api:3000.
+services:
+  watchtower:
+    image: nickfedor/watchtower:1.24.1
+    restart: unless-stopped
+    command:
+      [
+        "--label-enable",
+        "--cleanup",
+        "--rolling-restart",
+        "--interval",
+        "${WATCHTOWER_POLL_INTERVAL:-300}",
+      ]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+
+  api:
+    image: ${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/neoams-api:${IMAGE_TAG:-production}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    environment:
+      DB_FILE_NAME: /data/neoams.sqlite
+      UPLOAD_DIR: /data/uploads
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      BETTER_AUTH_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      FRONTEND_URL: ${PUBLIC_URL}
+      PORT: "3000"
+      TRUST_PROXY: "true"
+      SETUP_TOKEN: ${SETUP_TOKEN:?set SETUP_TOKEN}
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_SIGN_IN_MAX: ${RATE_LIMIT_SIGN_IN_MAX:-10}
+    volumes:
+      - neoams-data:/data
+    expose: ["3000"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test:
+        [
+          CMD,
+          bun,
+          -e,
+          "fetch('http://127.0.0.1:3000/api/v1/setup/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
+
+  web:
+    image: ${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/neoams-web:${IMAGE_TAG:-production}
+    restart: unless-stopped
+    init: true
+    environment:
+      ORIGIN: ${PUBLIC_URL:?set PUBLIC_URL}
+      PORT: "3000"
+      HOST: 0.0.0.0
+    expose: ["3000"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
+
+volumes:
+  neoams-data:

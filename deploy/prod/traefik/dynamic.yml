@@ -1,0 +1,23 @@
+http:
+  middlewares:
+    secure:
+      chain:
+        middlewares: [security-headers, compress]
+    compress:
+      compress: {}
+    security-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        forceSTSHeader: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+        # the receipt verifier needs the camera
+        permissionsPolicy: "camera=(self), microphone=(), geolocation=()"
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true
