@@ -55,7 +55,7 @@ services:
       retries: 3
       start_period: 15s
     labels:
-      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
 
   web:
     image: ${DOCKERHUB_USERNAME:?set DOCKERHUB_USERNAME}/neoams-web:${IMAGE_TAG:-production}
@@ -81,7 +81,7 @@ services:
       retries: 3
       start_period: 10s
     labels:
-      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
 
 volumes:
   neoams-data:

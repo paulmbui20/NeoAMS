@@ -92,7 +92,7 @@ services:
       retries: 3
       start_period: 15s
     labels:
-      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
       traefik.enable: "true"
       traefik.docker.network: neoams-edge
       traefik.http.routers.api.rule: "Host(`${DOMAIN}`) && (PathPrefix(`/api/`) || PathPrefix(`/uploads/`) || PathPrefix(`/reference`))"
@@ -124,7 +124,7 @@ services:
       retries: 3
       start_period: 10s
     labels:
-      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.enable: "${WATCHTOWER_ENABLED:-true}"
       traefik.enable: "true"
       traefik.docker.network: neoams-edge
       traefik.http.routers.web.rule: "Host(`${DOMAIN}`)"

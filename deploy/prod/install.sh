@@ -26,6 +26,7 @@ else
   if [ "$IMAGE_TAG" != production ]; then
     echo "Note: this pins the install to $IMAGE_TAG. Automatic updates follow the production tag only."
   fi
+  WATCHTOWER_ENABLED=$([ "$IMAGE_TAG" = production ] && echo true || echo false)
   if [ "$TARGET" = raw ]; then
     read -r -p "Email for TLS certificate notices: " ACME_EMAIL
     read -r -p "Cloudflare API token (Zone:Read + DNS:Edit for this zone): " -s CF_DNS_API_TOKEN
@@ -39,6 +40,7 @@ DOMAIN=${DOMAIN}
 PUBLIC_URL=${PUBLIC_URL}
 DOCKERHUB_USERNAME=${DOCKERHUB_USERNAME}
 IMAGE_TAG=${IMAGE_TAG}
+WATCHTOWER_ENABLED=${WATCHTOWER_ENABLED:-true}
 BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
 SETUP_TOKEN=${SETUP_TOKEN}
 ACME_EMAIL=${ACME_EMAIL:-}

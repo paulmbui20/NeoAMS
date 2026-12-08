@@ -81,6 +81,7 @@ environment panel. Use a hostname without a scheme or trailing slash for
 | `PUBLIC_URL`               | Yes          | Exactly `https://<DOMAIN>`, with no trailing slash. API origin checks, Better Auth cookies, and web `ORIGIN` depend on this exact match. |
 | `DOCKERHUB_USERNAME`       | Yes          | Docker Hub namespace containing both `neoams-api` and `neoams-web`. The repos must be public for passwordless VPS pulls.                 |
 | `IMAGE_TAG`                | Yes          | `production` for automatic Watchtower updates. `sha-<short-commit>` pins a fixed image and stops following the moving channel.           |
+| `WATCHTOWER_ENABLED`       | No           | Set `true` for `production`; set `false` for a pinned tag. The installer sets this automatically.                                        |
 | `BETTER_AUTH_SECRET`       | Yes          | Generated 64-character hex secret. Keep stable; changing it invalidates sessions and signed receipts.                                    |
 | `SETUP_TOKEN`              | Yes          | Generated one-time setup gate. Keep private and use it on `/setup` for the initial admin.                                                |
 | `ACME_EMAIL`               | Raw VPS only | Email for Let's Encrypt certificate notices.                                                                                             |
@@ -100,10 +101,13 @@ root-running release. On an existing Dokploy volume, run this once from the
 Dokploy host before updating to the non-root API image:
 
 ```bash
-docker compose -f docker-compose.dokploy.yml run --rm --no-deps --user 0 \
+docker compose -p <deployed-dokploy-project-name> -f docker-compose.dokploy.yml run --rm --no-deps --user 0 \
   --cap-add CHOWN --cap-add DAC_OVERRIDE \
   --entrypoint chown api -R bun:bun /data
 ```
+
+Replace `<deployed-dokploy-project-name>` with the exact project name shown by
+Dokploy. Do not run this command against the default `neoams` project.
 
 ### GitHub and Docker Hub setup
 
@@ -148,10 +152,12 @@ docker image inspect "$API_IMAGE" --format '{{index .Config.Labels "org.opencont
 ```
 
 Before a manual rollback, back up the database. Then pin a known SHA image on
-the VPS by setting `IMAGE_TAG=sha-<short-commit>` in `.env` and running
+the VPS by setting `IMAGE_TAG=sha-<short-commit>` and
+`WATCHTOWER_ENABLED=false` in `.env`, then running
 `docker compose up -d api web`. To resume automatic updates, restore
-`IMAGE_TAG=production` and run `docker compose up -d api web`. Image rollback
-does not reverse SQLite migrations.
+`IMAGE_TAG=production`, set `WATCHTOWER_ENABLED=true`, and run
+`docker compose up -d api web`. Image rollback does not reverse SQLite
+migrations.
 
 The API Dockerfile compiles TypeScript into a minified standalone Bun binary;
 the runtime image contains that binary and SQL migrations only. The web build
@@ -278,7 +284,16 @@ the persistent volume before starting it again:
 ```bash
 docker compose stop api
 docker compose run --rm --no-deps --entrypoint sh api -c \
-  'cp /data/backups/neoams-YYYYMMDD-HHMMSS.sqlite /data/neoams.sqlite && rm -f /data/neoams.sqlite-wal /data/neoams.sqlite-shm'
+  'set -eu
+   SRC=/data/backups/neoams-YYYYMMDD-HHMMSS.sqlite
+   STAGED=/data/neoams.sqlite.restore
+   test -f "$SRC"
+   rm -f "$STAGED"
+   cp "$SRC" "$STAGED"
+   bun -e "import { Database } from \"bun:sqlite\"; const db = new Database(\"$STAGED\", { readonly: true }); const r = db.query(\"PRAGMA integrity_check\").get(); db.close(); if (!r || r.integrity_check !== \"ok\") process.exit(1)"
+   cp /data/neoams.sqlite /data/neoams.sqlite.before-restore
+   mv "$STAGED" /data/neoams.sqlite
+   rm -f /data/neoams.sqlite-wal /data/neoams.sqlite-shm'
 docker compose start api
 ```
 

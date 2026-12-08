@@ -1,4 +1,4 @@
-# OpenCode Agent Rules
+# Agent Rules
 
 ## Git Workflow (HARD RULE)
 
@@ -6,7 +6,7 @@
 
 - All changes must be pushed to GitHub and merged to `main` via Pull Request
 - PR requires review and CI tests to pass
-- After merge, new remote `main` is pulled locally and rebased onto development branches
+- After merge, pull the updated remote `main` locally and rebase development branches onto it
 - **NO git state-altering commands** (`commit`, `merge`, `reset`, `rebase`, `checkout` to switch branches, `push`, `stash`, etc.) unless explicitly requested or granted permission
 
 ## Current Branch Context

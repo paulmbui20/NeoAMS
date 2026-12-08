@@ -1,19 +1,17 @@
 services:
   data-init:
     restart: "no"
+    user: "0"
     entrypoint:
       - chown
       - -R
       - bun:bun
       - /data
-    image: ${DOCKERHUB_USERNAME:-local}/neoams-api:latest
+    image: ${DOCKERHUB_USERNAME:-local}/neoams-api:${IMAGE_TAG:-dev}
     environment:
       SETUP_TOKEN: ${SETUP_TOKEN:-}
     volumes:
       - neoams-data:/data
-    depends_on:
-      api:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "chown", "--version"]
       interval: 1s

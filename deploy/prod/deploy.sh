@@ -8,10 +8,26 @@ TAG="${1:-${IMAGE_TAG:-production}}"
 [ -f .env ] || { echo ".env is missing"; exit 1; }
 
 set_tag() {
+  local watchtower_enabled=false
+  [ "$1" = production ] && watchtower_enabled=true
   if grep -q '^IMAGE_TAG=' .env; then sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env
   else echo "IMAGE_TAG=$1" >> .env; fi
+  if grep -q '^WATCHTOWER_ENABLED=' .env; then
+    sed -i "s/^WATCHTOWER_ENABLED=.*/WATCHTOWER_ENABLED=$watchtower_enabled/" .env
+  else
+    echo "WATCHTOWER_ENABLED=$watchtower_enabled" >> .env
+  fi
 }
 PREV="$(grep '^IMAGE_TAG=' .env | cut -d= -f2 || true)"
+
+DOCKERHUB_USERNAME="$(
+  docker compose config --images 2>/dev/null |
+    awk '/\/neoams-api:/ { sub(/\/neoams-api:.*/, "", $0); print $0; exit }'
+)"
+if [ -z "$DOCKERHUB_USERNAME" ]; then
+  echo "Could not resolve DOCKERHUB_USERNAME from the Compose configuration." >&2
+  exit 1
+fi
 
 # 1. Snapshot the database before a migration can touch it
 if docker compose ps --status running --services 2>/dev/null | grep -qx api; then
@@ -47,8 +63,8 @@ else
   docker compose logs --tail 50 api web || true
   if [ -n "$PREV" ]; then
     # Restore previous running image digests (not just the tag string)
-    [ -n "$PREV_API" ] && docker tag "$PREV_API" "${DOCKERHUB_USERNAME:?}/neoams-api:production"
-    [ -n "$PREV_WEB" ] && docker tag "$PREV_WEB" "${DOCKERHUB_USERNAME:?}/neoams-web:production"
+    [ -n "$PREV_API" ] && docker tag "$PREV_API" "${DOCKERHUB_USERNAME}/neoams-api:production"
+    [ -n "$PREV_WEB" ] && docker tag "$PREV_WEB" "${DOCKERHUB_USERNAME}/neoams-web:production"
     set_tag "$PREV"
     docker compose up -d --wait --wait-timeout 120
   fi
