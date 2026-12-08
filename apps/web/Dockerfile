@@ -24,7 +24,7 @@ RUN bun run build \
 
 # --- the runtime -----------------------------------------------------------
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 
 WORKDIR /app
 # ORIGIN is overridden at run time by docker compose.
