@@ -18,7 +18,7 @@
   import PwaInstall from "$lib/components/shell/PwaInstall.svelte";
   import Sidebar from "$lib/components/shell/Sidebar.svelte";
   import Toaster from "$lib/components/ui/Toaster.svelte";
-  import { KeyRound, Menu, Moon, Sun } from "lucide-svelte";
+  import { ChevronDown, Menu, Moon, Sun } from "lucide-svelte";
 
   let { children } = $props();
 
@@ -32,6 +32,7 @@
   );
 
   let mobileOpen = $state(false);
+  let accountMenuOpen = $state(false);
   let emailNoticeDismissed = $state(false);
   let isOnline = $state(true);
   // Read initial dark state from the class the inline script already applied.
@@ -175,34 +176,6 @@
       <div class="flex-1 overflow-y-auto px-3 py-4">
         <Sidebar onNavigate={() => (mobileOpen = false)} />
       </div>
-
-      {#if session.user}
-        <div class="border-t border-line p-3">
-          <div class="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-            <span
-              class="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink-900 text-xs font-semibold text-ink-50"
-              aria-hidden="true"
-            >
-              {session.user.name.slice(0, 2).toUpperCase()}
-            </span>
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-sm font-medium text-ink">
-                {session.user.name}
-              </p>
-              <p class="truncate text-xs text-ink-muted">
-                {session.user.email}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-ink-muted transition-colors hover:bg-ink-100 hover:text-ink"
-            onclick={() => session.signOut()}
-          >
-            Sign out
-          </button>
-        </div>
-      {/if}
     </aside>
 
     {#if mobileOpen}
@@ -261,14 +234,82 @@
         </button>
 
         {#if session.user}
-          <a
-            href="/change-password"
-            aria-label="Change password"
-            class="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-xs text-ink-muted transition-colors hover:bg-ink-100 hover:text-ink sm:h-auto sm:w-auto sm:px-2 sm:py-1.5"
-          >
-            <KeyRound class="size-4 sm:hidden" aria-hidden="true" />
-            <span class="hidden sm:inline">Change password</span>
-          </a>
+          <div class="relative">
+            <button
+              type="button"
+              class="flex max-w-52 items-center gap-2 rounded-md p-1.5 text-left hover:bg-ink-100"
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              onclick={() => (accountMenuOpen = !accountMenuOpen)}
+            >
+              <span
+                class="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink-900 text-xs font-semibold text-ink-50"
+                aria-hidden="true"
+              >
+                {session.user.name.slice(0, 2).toUpperCase()}
+              </span>
+              <span class="hidden min-w-0 sm:block">
+                <span class="block truncate text-sm font-medium text-ink"
+                  >{session.user.name}</span
+                >
+                <span class="block truncate text-xs text-ink-muted"
+                  >{session.user.email}</span
+                >
+              </span>
+              <ChevronDown
+                class="size-4 shrink-0 text-ink-muted"
+                aria-hidden="true"
+              />
+            </button>
+            {#if accountMenuOpen}
+              <div
+                class="absolute right-0 top-full z-50 mt-2 w-56 rounded-lg border border-line bg-surface p-1.5 shadow-lg"
+                role="menu"
+                aria-label="Account"
+              >
+                <a
+                  href="/profile"
+                  role="menuitem"
+                  onclick={() => (accountMenuOpen = false)}
+                  class="block rounded-md px-3 py-2 text-sm hover:bg-ink-100"
+                  >Profile</a
+                >
+                <a
+                  href="/security"
+                  role="menuitem"
+                  onclick={() => (accountMenuOpen = false)}
+                  class="block rounded-md px-3 py-2 text-sm hover:bg-ink-100"
+                  >Account security</a
+                >
+                <a
+                  href="/change-password"
+                  role="menuitem"
+                  onclick={() => (accountMenuOpen = false)}
+                  class="block rounded-md px-3 py-2 text-sm hover:bg-ink-100"
+                  >Change password</a
+                >
+                {#if !session.user.emailVerified}
+                  <a
+                    href="/verify-email"
+                    role="menuitem"
+                    onclick={() => (accountMenuOpen = false)}
+                    class="block rounded-md px-3 py-2 text-sm hover:bg-ink-100"
+                    >Verify email</a
+                  >
+                {/if}
+                <div class="my-1 border-t border-line"></div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="block w-full rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-danger-soft"
+                  onclick={() => {
+                    accountMenuOpen = false;
+                    void session.signOut();
+                  }}>Sign out</button
+                >
+              </div>
+            {/if}
+          </div>
         {/if}
       </header>
 

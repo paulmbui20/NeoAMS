@@ -19,6 +19,8 @@
   let error = $state<string | null>(null);
   let tooMany = $state(false);
   let awaitingTwoFactor = $state(false);
+  let emailOtpMode = $state(false);
+  let emailOtpRequested = $state(false);
   let otp = $state("");
   let resendNotice = $state<string | null>(null);
 
@@ -74,12 +76,55 @@
     }
   }
 
+  async function sendEmailSignInCode(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    error = null;
+    try {
+      await api.post("/api/auth/email-otp/send-verification-otp", {
+        email: email.trim(),
+        type: "sign-in",
+      });
+      emailOtpRequested = true;
+      resendNotice =
+        "If this account can sign in with email codes, a code has been sent.";
+    } catch (err) {
+      showSignInError(err, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function signInWithEmailCode(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    error = null;
+    try {
+      await api.post("/api/auth/sign-in/email-otp", {
+        email: email.trim(),
+        otp: otp.trim(),
+      });
+      await completeSignIn();
+    } catch (err) {
+      showSignInError(err, true);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function resendTwoFactorCode() {
     error = null;
     resendNotice = null;
     busy = true;
     try {
-      await api.post("/api/auth/two-factor/send-otp", {});
+      if (emailOtpMode) {
+        await api.post("/api/auth/email-otp/send-verification-otp", {
+          email: email.trim(),
+          type: "sign-in",
+        });
+      } else {
+        await api.post("/api/auth/two-factor/send-otp", {});
+      }
       resendNotice = "A new verification code has been sent.";
     } catch (err) {
       showSignInError(err, true);
@@ -117,6 +162,8 @@
 
   function useDifferentAccount() {
     awaitingTwoFactor = false;
+    emailOtpRequested = false;
+    emailOtpMode = false;
     otp = "";
     resendNotice = null;
     error = null;
@@ -137,7 +184,13 @@
 
     <form
       class="panel p-6"
-      onsubmit={awaitingTwoFactor ? verifyTwoFactor : signIn}
+      onsubmit={awaitingTwoFactor
+        ? verifyTwoFactor
+        : emailOtpMode
+          ? emailOtpRequested
+            ? signInWithEmailCode
+            : sendEmailSignInCode
+          : signIn}
       novalidate
     >
       {#if error}
@@ -146,10 +199,11 @@
         </div>
       {/if}
 
-      {#if awaitingTwoFactor}
+      {#if awaitingTwoFactor || (emailOtpMode && emailOtpRequested)}
         <p class="mb-4 text-sm text-ink-muted">
-          A verification code was sent to your email. Enter it to finish signing
-          in.
+          {awaitingTwoFactor
+            ? "A verification code was sent to your email. Enter it to finish signing in."
+            : "Enter the sign-in code sent to your email."}
         </p>
         {#if resendNotice}<p class="mb-3 text-sm text-success">
             {resendNotice}
@@ -195,28 +249,44 @@
             {/snippet}
           </Field>
 
-          <Field label="Password" required>
-            {#snippet children({ id, describedBy })}
-              <Input
-                {id}
-                {describedBy}
-                type="password"
-                bind:value={password}
-                autocomplete="current-password"
-                required
-              />
-            {/snippet}
-          </Field>
+          {#if !emailOtpMode}
+            <Field label="Password" required>
+              {#snippet children({ id, describedBy })}
+                <Input
+                  {id}
+                  {describedBy}
+                  type="password"
+                  bind:value={password}
+                  autocomplete="current-password"
+                  required
+                />
+              {/snippet}
+            </Field>
+          {/if}
         </div>
+        <button
+          type="button"
+          class="mt-3 text-sm text-accent hover:underline"
+          onclick={() => {
+            emailOtpMode = !emailOtpMode;
+            emailOtpRequested = false;
+            otp = "";
+            error = null;
+          }}
+        >
+          {emailOtpMode ? "Use password instead" : "Sign in with an email code"}
+        </button>
       {/if}
 
       <div class="mt-6">
         <Button type="submit" full size="lg" loading={busy}>
           {busy
             ? "Please wait…"
-            : awaitingTwoFactor
+            : awaitingTwoFactor || (emailOtpMode && emailOtpRequested)
               ? "Verify code"
-              : "Sign in"}
+              : emailOtpMode
+                ? "Send sign-in code"
+                : "Sign in"}
         </Button>
       </div>
     </form>

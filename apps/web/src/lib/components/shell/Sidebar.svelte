@@ -9,7 +9,7 @@
   import { session } from "$lib/api/session.svelte";
   import { workspace } from "$lib/api/workspace.svelte";
   import {
-    Home,
+    House,
     CalendarDays,
     Users,
     BedDouble,
@@ -42,7 +42,7 @@
 
   type NavItem = {
     label: string;
-    icon: typeof Home;
+    icon: typeof House;
     href?: string;
     exact?: boolean;
     requires?: Permission;
@@ -52,12 +52,10 @@
   };
 
   const items: NavItem[] = [
-    { href: "/profile", label: "Your profile", icon: CircleUserRound },
-    { href: "/security", label: "Account security", icon: ShieldCheck },
     {
       href: "/",
       label: "Today",
-      icon: Home,
+      icon: House,
       requires: "booking:read",
       exact: true,
     },

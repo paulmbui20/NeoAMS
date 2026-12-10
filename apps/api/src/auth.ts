@@ -1,6 +1,7 @@
 // src/auth.ts
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { eq } from "drizzle-orm";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin, emailOTP, twoFactor } from "better-auth/plugins";
 import type { Db } from "./db";
@@ -12,6 +13,7 @@ const passwordFields: Record<string, string> = {
   "/sign-up/email": "password",
   "/change-password": "newPassword",
   "/reset-password": "newPassword",
+  "/email-otp/reset-password": "password",
   "/admin/create-user": "password",
   "/admin/set-user-password": "newPassword",
 };
@@ -30,6 +32,9 @@ export const createAuth = (
       minPasswordLength: 10,
       maxPasswordLength: 128,
       sendResetPassword: async ({ user, url }) => {
+        // Keep the same public response for missing and unverified accounts,
+        // but never send a self-service reset link to an unverified address.
+        if (!user.emailVerified) return;
         if (!passwordResetEmail)
           throw new Error("Password reset email delivery is unavailable.");
         await passwordResetEmail.enqueue({ to: user.email, url });
@@ -111,7 +116,16 @@ export const createAuth = (
       admin(),
       emailOTP({
         overrideDefaultEmailVerification: true,
+        disableSignUp: true,
         sendVerificationOTP: async ({ email, otp, type }) => {
+          if (type === "forget-password") {
+            const account = db
+              .select({ emailVerified: schema.user.emailVerified })
+              .from(schema.user)
+              .where(eq(schema.user.email, email))
+              .get();
+            if (!account?.emailVerified) return;
+          }
           if (!passwordResetEmail)
             throw new Error("Email code delivery is unavailable.");
           await passwordResetEmail.sendOtp({ to: email, otp, type });

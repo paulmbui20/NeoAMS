@@ -154,6 +154,7 @@ export async function createUser(
     name?: string;
     role?: "admin" | "user";
     mustChangePassword?: boolean;
+    emailVerified?: boolean;
   },
 ): Promise<{ id: string; email: string; role: string }> {
   const password = opts.password ?? "Test1234#!";
@@ -167,8 +168,15 @@ export async function createUser(
     },
   });
   const id = created.user.id;
-  if (opts.mustChangePassword) {
-    ctx.db.update(user).set({ mustChangePassword: true }).where(eqId(id)).run();
+  if (opts.mustChangePassword || opts.emailVerified) {
+    ctx.db
+      .update(user)
+      .set({
+        ...(opts.mustChangePassword ? { mustChangePassword: true } : {}),
+        ...(opts.emailVerified ? { emailVerified: true } : {}),
+      })
+      .where(eqId(id))
+      .run();
   }
   return { id, email: opts.email, role: opts.role ?? "user" };
 }

@@ -92,6 +92,7 @@ describe("password reset email security", () => {
         email: "reset-flow@example.com",
         password: "Original123!",
         mustChangePassword: true,
+        emailVerified: true,
       });
 
       const sessionCookie = await signIn(
@@ -207,6 +208,21 @@ describe("password reset email security", () => {
         payload: { token, newPassword: "Another123!" },
       });
       expect(reusedToken.statusCode).not.toBe(200);
+    });
+
+    it("does not queue a self-service reset for an unverified email", async () => {
+      await createUser(ctx, { email: "unverified-reset@example.com" });
+      const queuedBefore = jobs.length;
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: "/api/auth/request-password-reset",
+        payload: {
+          email: "unverified-reset@example.com",
+          redirectTo: "http://localhost:5173/reset-password",
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(jobs).toHaveLength(queuedBefore);
     });
   });
 });
