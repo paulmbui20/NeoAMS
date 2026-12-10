@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Offline — NeoAMS</title>
+    <style>
+      body {
+        box-sizing: border-box;
+        margin: 0;
+        min-height: 100vh;
+        padding: 2rem;
+        display: grid;
+        place-items: center;
+        background: #f8fafc;
+        color: #172033;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(100%, 32rem);
+        padding: 2rem;
+        border: 1px solid #dbe2ea;
+        border-radius: 1rem;
+        background: white;
+      }
+      h1 {
+        margin-top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You’re offline</h1>
+      <p>
+        NeoAMS needs a network connection to load your account and dashboard.
+        Booking and other API-backed operations are unavailable offline.
+      </p>
+      <p>
+        The app does not cache authenticated API responses or private dashboard
+        data. Reconnect to the internet, then reload this page.
+      </p>
+    </main>
+  </body>
+</html>

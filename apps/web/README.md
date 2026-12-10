@@ -92,6 +92,22 @@ Images are uploaded through property-scoped API routes and image URLs remain
 public for property listing pages. The dashboard does not make uploaded images
 private.
 
+## Installable app and offline behavior
+
+The web app includes an installable-app manifest and a service worker that
+caches only the app's built assets and static files. Page navigations use the
+server while online and show a generic offline page when unavailable. API,
+authentication, upload, and reference requests are never cached by the service
+worker, so signing in and dashboard operations require a network connection.
+Authenticated API responses and private dashboard data are not stored for
+offline use.
+
+On supported Chromium browsers, the **Install app** button opens the browser's
+native install prompt. Safari and Firefox installations use their browser
+menus; Firefox desktop does not currently provide native standalone PWA
+installation. Installation requires HTTPS, except when developing on localhost.
+The installed app opens in a dedicated window where supported.
+
 ## Scripts
 
 Run these commands from the repository root:
