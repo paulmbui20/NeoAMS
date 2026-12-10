@@ -13,7 +13,10 @@ export type SessionUser = {
   role: string;
   name: string;
   email: string;
+  emailVerified?: boolean;
+  phone?: string | null;
   mustChangePassword: boolean;
+  twoFactorEnabled?: boolean | null;
   banned?: boolean | null;
 };
 declare module "fastify" {

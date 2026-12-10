@@ -32,6 +32,7 @@
   );
 
   let mobileOpen = $state(false);
+  let emailNoticeDismissed = $state(false);
   let isOnline = $state(true);
   // Read initial dark state from the class the inline script already applied.
   let isDark = $state(
@@ -56,6 +57,13 @@
 
   onMount(async () => {
     await session.load();
+    const currentUser = session.user;
+    if (currentUser) {
+      emailNoticeDismissed =
+        localStorage.getItem(
+          `neoams-email-verification-dismissed:${currentUser.id}:${currentUser.email}`,
+        ) === "true";
+    }
     // Re-read in case the reactive assignment above ran during SSR.
     isDark = document.documentElement.classList.contains("dark");
   });
@@ -107,6 +115,17 @@
     const dark = html.classList.toggle("dark");
     localStorage.setItem("neoams-dark-mode", dark ? "true" : "false");
     isDark = dark;
+  }
+
+  function dismissEmailNotice() {
+    const currentUser = session.user;
+    if (currentUser) {
+      localStorage.setItem(
+        `neoams-email-verification-dismissed:${currentUser.id}:${currentUser.email}`,
+        "true",
+      );
+    }
+    emailNoticeDismissed = true;
   }
 </script>
 
@@ -260,6 +279,26 @@
         >
           You’re offline. Dashboard data and actions need a network connection;
           private API data is not stored for offline use.
+        </div>
+      {/if}
+
+      {#if session.user && !session.user.emailVerified && !emailNoticeDismissed}
+        <div
+          class="flex items-center gap-3 border-b border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning sm:px-6"
+        >
+          <span class="flex-1"
+            >Your email address is not verified. Verify it to help secure your
+            account.</span
+          >
+          <a class="shrink-0 font-medium underline" href="/verify-email"
+            >Verify email</a
+          >
+          <button
+            type="button"
+            class="shrink-0 rounded px-1 text-lg leading-none hover:bg-warning-line"
+            aria-label="Dismiss email verification notice"
+            onclick={dismissEmailNotice}>×</button
+          >
         </div>
       {/if}
 

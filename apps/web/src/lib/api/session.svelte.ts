@@ -18,8 +18,11 @@ export type SessionUser = {
   id: string;
   name: string;
   email: string;
+  emailVerified?: boolean;
+  phone?: string | null;
   role: UserRole;
   mustChangePassword: boolean;
+  twoFactorEnabled?: boolean;
   banned?: boolean;
 };
 

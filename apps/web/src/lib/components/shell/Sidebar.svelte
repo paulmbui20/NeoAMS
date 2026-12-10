@@ -21,6 +21,8 @@
     ScanLine,
     ChevronDown,
     MapPin,
+    ShieldCheck,
+    CircleUserRound,
   } from "lucide-svelte";
 
   type Props = {
@@ -50,6 +52,8 @@
   };
 
   const items: NavItem[] = [
+    { href: "/profile", label: "Your profile", icon: CircleUserRound },
+    { href: "/security", label: "Account security", icon: ShieldCheck },
     {
       href: "/",
       label: "Today",

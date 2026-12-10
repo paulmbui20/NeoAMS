@@ -19,6 +19,9 @@ export const user = sqliteTable("user", {
   mustChangePassword: integer("must_change_password", { mode: "boolean" })
     .default(false)
     .notNull(),
+  twoFactorEnabled: integer("two_factor_enabled", { mode: "boolean" })
+    .default(false)
+    .notNull(),
   ...timestamps(),
 });
 
@@ -75,3 +78,18 @@ export const verification = sqliteTable(
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
+
+export const twoFactor = sqliteTable("two_factor", {
+  id: text("id").primaryKey(),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  verified: integer("verified", { mode: "boolean" }).default(false).notNull(),
+  failedVerificationCount: integer("failed_verification_count")
+    .default(0)
+    .notNull(),
+  lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+});

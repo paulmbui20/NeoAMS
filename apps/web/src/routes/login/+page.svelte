@@ -18,6 +18,9 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let tooMany = $state(false);
+  let awaitingTwoFactor = $state(false);
+  let otp = $state("");
+  let resendNotice = $state<string | null>(null);
 
   onMount(async () => {
     // A system that has never been installed sends the person to the setup.
@@ -37,32 +40,86 @@
     tooMany = false;
     busy = true;
     try {
-      await api.post("/api/auth/sign-in/email", {
-        email: email.trim(),
-        password,
-      });
-      await session.load();
-      if (session.mustChangePassword) {
-        await goto("/change-password", { replaceState: true });
-      } else {
-        await goto("/", { replaceState: true });
+      const result = await api.post<{ twoFactorRedirect?: boolean }>(
+        "/api/auth/sign-in/email",
+        {
+          email: email.trim(),
+          password,
+        },
+      );
+      if (result.twoFactorRedirect) {
+        awaitingTwoFactor = true;
+        await api.post("/api/auth/two-factor/send-otp", {});
+        return;
       }
+      await completeSignIn();
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 429) {
-          tooMany = true;
-          error = "Too many sign-in attempts. Wait a moment and try again.";
-        } else if (err.status === 401) {
-          error = "That email address and password do not match.";
-        } else {
-          error = err.message;
-        }
-      } else {
-        error = "The sign-in could not be completed.";
-      }
+      showSignInError(err);
     } finally {
       busy = false;
     }
+  }
+
+  async function verifyTwoFactor(event: SubmitEvent) {
+    event.preventDefault();
+    error = null;
+    busy = true;
+    try {
+      await api.post("/api/auth/two-factor/verify-otp", { code: otp.trim() });
+      await completeSignIn();
+    } catch (err) {
+      showSignInError(err, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function resendTwoFactorCode() {
+    error = null;
+    resendNotice = null;
+    busy = true;
+    try {
+      await api.post("/api/auth/two-factor/send-otp", {});
+      resendNotice = "A new verification code has been sent.";
+    } catch (err) {
+      showSignInError(err, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function completeSignIn() {
+    await session.load();
+    if (session.mustChangePassword) {
+      await goto("/change-password", { replaceState: true });
+    } else {
+      await goto("/", { replaceState: true });
+    }
+  }
+
+  function showSignInError(err: unknown, challenge = false) {
+    if (err instanceof ApiError) {
+      if (err.status === 429) {
+        tooMany = true;
+        error = "Too many sign-in attempts. Wait a moment and try again.";
+      } else if (err.status === 401 && !challenge) {
+        error = "That email address and password do not match.";
+      } else if (challenge) {
+        error =
+          "That code could not be verified. Check it and try again, or request a new code.";
+      } else {
+        error = err.message;
+      }
+    } else {
+      error = "The sign-in could not be completed.";
+    }
+  }
+
+  function useDifferentAccount() {
+    awaitingTwoFactor = false;
+    otp = "";
+    resendNotice = null;
+    error = null;
   }
 </script>
 
@@ -78,45 +135,88 @@
       </p>
     </div>
 
-    <form class="panel p-6" onsubmit={signIn} novalidate>
+    <form
+      class="panel p-6"
+      onsubmit={awaitingTwoFactor ? verifyTwoFactor : signIn}
+      novalidate
+    >
       {#if error}
         <div class="mb-4">
           <Alert tone={tooMany ? "warning" : "error"}>{error}</Alert>
         </div>
       {/if}
 
-      <div class="space-y-4">
-        <Field label="Email address" required>
+      {#if awaitingTwoFactor}
+        <p class="mb-4 text-sm text-ink-muted">
+          A verification code was sent to your email. Enter it to finish signing
+          in.
+        </p>
+        {#if resendNotice}<p class="mb-3 text-sm text-success">
+            {resendNotice}
+          </p>{/if}
+        <Field label="Verification code" required>
           {#snippet children({ id, describedBy })}
             <Input
               {id}
               {describedBy}
-              type="email"
-              bind:value={email}
-              autocomplete="email"
-              placeholder="you@example.com"
+              bind:value={otp}
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength={6}
               required
             />
           {/snippet}
         </Field>
+        <button
+          type="button"
+          class="mt-3 text-sm text-accent hover:underline"
+          onclick={resendTwoFactorCode}
+          disabled={busy}>Send a new code</button
+        >
+        <button
+          type="button"
+          class="ml-4 mt-3 text-sm text-ink-muted hover:text-ink hover:underline"
+          onclick={useDifferentAccount}
+          disabled={busy}>Use a different account</button
+        >
+      {:else}
+        <div class="space-y-4">
+          <Field label="Email address" required>
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                type="email"
+                bind:value={email}
+                autocomplete="email"
+                placeholder="you@example.com"
+                required
+              />
+            {/snippet}
+          </Field>
 
-        <Field label="Password" required>
-          {#snippet children({ id, describedBy })}
-            <Input
-              {id}
-              {describedBy}
-              type="password"
-              bind:value={password}
-              autocomplete="current-password"
-              required
-            />
-          {/snippet}
-        </Field>
-      </div>
+          <Field label="Password" required>
+            {#snippet children({ id, describedBy })}
+              <Input
+                {id}
+                {describedBy}
+                type="password"
+                bind:value={password}
+                autocomplete="current-password"
+                required
+              />
+            {/snippet}
+          </Field>
+        </div>
+      {/if}
 
       <div class="mt-6">
         <Button type="submit" full size="lg" loading={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+          {busy
+            ? "Please wait…"
+            : awaitingTwoFactor
+              ? "Verify code"
+              : "Sign in"}
         </Button>
       </div>
     </form>

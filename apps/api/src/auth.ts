@@ -2,7 +2,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { admin } from "better-auth/plugins";
+import { admin, emailOTP, twoFactor } from "better-auth/plugins";
 import type { Db } from "./db";
 import * as schema from "./db/schema";
 import type { Env } from "./env";
@@ -57,6 +57,7 @@ export const createAuth = (
     user: {
       additionalFields: {
         role: { type: "string", input: false },
+        phone: { type: "string", required: false, input: false },
         mustChangePassword: {
           type: "boolean",
           defaultValue: false,
@@ -106,6 +107,29 @@ export const createAuth = (
         ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
       },
     },
-    plugins: [admin()],
+    plugins: [
+      admin(),
+      emailOTP({
+        overrideDefaultEmailVerification: true,
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          if (!passwordResetEmail)
+            throw new Error("Email code delivery is unavailable.");
+          await passwordResetEmail.sendOtp({ to: email, otp, type });
+        },
+      }),
+      twoFactor({
+        otpOptions: {
+          sendOTP: async ({ user, otp }) => {
+            if (!passwordResetEmail)
+              throw new Error("Email code delivery is unavailable.");
+            await passwordResetEmail.sendOtp({
+              to: user.email,
+              otp,
+              type: "two-factor",
+            });
+          },
+        },
+      }),
+    ],
   });
 export type Auth = ReturnType<typeof createAuth>;

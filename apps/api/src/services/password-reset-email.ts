@@ -17,6 +17,7 @@ import type { Env } from "../env";
 const QUEUE_NAME = "password-reset-email";
 
 export type ResetEmail = { to: string; url: string };
+export type AuthOtpEmail = { to: string; otp: string; type: string };
 type EncryptedResetEmail = {
   version: 1;
   iv: string;
@@ -41,6 +42,7 @@ export type ResetEmailQueue = {
 
 export type PasswordResetEmailDependencies = {
   queue?: ResetEmailQueue;
+  sendOtp?: (email: AuthOtpEmail) => Promise<void>;
 };
 
 function smtpConfigured(env: Env): boolean {
@@ -170,6 +172,30 @@ export function createPasswordResetEmailService(
           removeOnComplete: true,
         },
       );
+    },
+
+    async sendOtp({ to, otp, type }: AuthOtpEmail) {
+      if (dependencies.sendOtp) {
+        await dependencies.sendOtp({ to, otp, type });
+        return;
+      }
+      if (!smtpConfigured(env)) {
+        throw new Error("Email code delivery is not configured correctly.");
+      }
+      const purpose =
+        type === "sign-in"
+          ? "sign in"
+          : type === "email-verification"
+            ? "verify your email address"
+            : type === "two-factor"
+              ? "complete two-step verification"
+              : "reset your password";
+      await getTransporter().sendMail({
+        from: env.SMTP_FROM!,
+        to,
+        subject: "Your NeoAMS verification code",
+        text: `Use ${otp} to ${purpose}. This code expires shortly. If you did not request it, you can ignore this email.`,
+      });
     },
 
     startWorker() {

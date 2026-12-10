@@ -8,11 +8,12 @@ import { GuestProfile } from "@neoams/shared";
 import * as s from "superstruct";
 import { eq } from "drizzle-orm";
 import { fromNodeHeaders } from "better-auth/node";
+import { ValidationError } from "../core/errors";
 import { user } from "../db/schema/auth";
 
 export const meRoutes =
   ({
-    services: { access, booking, guest, db, auth },
+    services: { access, booking, guest, db, auth, users },
     guards,
   }: RouteDeps): FastifyPluginAsync =>
   async (app) => {
@@ -28,6 +29,40 @@ export const meRoutes =
       guest: guest.profileFor(req.user.id),
       mustChangePassword: req.user.mustChangePassword ?? false,
     }));
+
+    app.patch("/me/profile", authGuard, async (req) => {
+      const patch = parse(
+        s.object({
+          name: s.optional(s.size(s.string(), 1, 100)),
+          phone: s.optional(s.nullable(s.string())),
+        }),
+        req.body,
+      );
+      if (patch.name === undefined && patch.phone === undefined) {
+        throw new ValidationError("Provide a name or phone number to update.");
+      }
+      return users.setAccountDetails(req.user.id, patch);
+    });
+
+    app.post("/me/email-verification/send", authGuard, async (req) => {
+      await auth.api.sendVerificationOTP({
+        body: { email: req.user.email, type: "email-verification" },
+        headers: fromNodeHeaders(req.headers),
+      });
+      return { message: "Verification code sent." };
+    });
+
+    app.post("/me/email-verification/verify", authGuard, async (req) => {
+      const { otp } = parse(
+        s.object({ otp: s.size(s.string(), 6, 6) }),
+        req.body,
+      );
+      await auth.api.verifyEmailOTP({
+        body: { email: req.user.email, otp },
+        headers: fromNodeHeaders(req.headers),
+      });
+      return { emailVerified: true };
+    });
 
     app.post("/me/password", authGuard, async (req, reply) => {
       const { currentPassword, newPassword } = parse(

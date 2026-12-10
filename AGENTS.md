@@ -16,3 +16,7 @@
 - `ci` = CI branch used for testing
 
 The user will explicitly tell you when to perform git operations.
+
+## Drizzle Database Changes
+
+- For versioned database schema changes, use the Drizzle generate workflow first, then apply the generated migration with the project's migration command. Do not hand-write migration SQL or skip generation.
