@@ -34,7 +34,21 @@ export const createAuth = (
       sendResetPassword: async ({ user, url }) => {
         // Keep the same public response for missing and unverified accounts,
         // but never send a self-service reset link to an unverified address.
-        if (!user.emailVerified) return;
+        const account = db
+          .select({
+            emailVerified: schema.user.emailVerified,
+            banned: schema.user.banned,
+            banExpires: schema.user.banExpires,
+          })
+          .from(schema.user)
+          .where(eq(schema.user.id, user.id))
+          .get();
+        if (
+          !account?.emailVerified ||
+          (account.banned &&
+            (!account.banExpires || account.banExpires > new Date()))
+        )
+          return;
         if (!passwordResetEmail)
           throw new Error("Password reset email delivery is unavailable.");
         await passwordResetEmail.enqueue({ to: user.email, url });
@@ -51,6 +65,35 @@ export const createAuth = (
           throw APIError.fromStatus("BAD_REQUEST", {
             message: "Passwords must be between 10 and 100 characters.",
           });
+        }
+        const authPaths = new Set([
+          "/sign-in/email",
+          "/sign-in/email-otp",
+          "/email-otp/send-verification-otp",
+          "/email-otp/request-password-reset",
+          "/email-otp/reset-password",
+          "/request-password-reset",
+        ]);
+        if (authPaths.has(ctx.path ?? "")) {
+          const email = ctx.body?.email;
+          if (typeof email === "string") {
+            const account = db
+              .select({
+                banned: schema.user.banned,
+                banExpires: schema.user.banExpires,
+              })
+              .from(schema.user)
+              .where(eq(schema.user.email, email.trim().toLowerCase()))
+              .get();
+            const currentlyBanned =
+              account?.banned &&
+              (!account.banExpires || account.banExpires > new Date());
+            if (currentlyBanned && ctx.path?.includes("sign-in")) {
+              throw APIError.fromStatus("UNAUTHORIZED", {
+                message: "This account is unavailable.",
+              });
+            }
+          }
         }
       }),
     },
@@ -118,14 +161,22 @@ export const createAuth = (
         overrideDefaultEmailVerification: true,
         disableSignUp: true,
         sendVerificationOTP: async ({ email, otp, type }) => {
-          if (type === "forget-password") {
-            const account = db
-              .select({ emailVerified: schema.user.emailVerified })
-              .from(schema.user)
-              .where(eq(schema.user.email, email))
-              .get();
-            if (!account?.emailVerified) return;
-          }
+          const account = db
+            .select({
+              emailVerified: schema.user.emailVerified,
+              banned: schema.user.banned,
+              banExpires: schema.user.banExpires,
+            })
+            .from(schema.user)
+            .where(eq(schema.user.email, email.trim().toLowerCase()))
+            .get();
+          if (
+            !account ||
+            (account.banned &&
+              (!account.banExpires || account.banExpires > new Date()))
+          )
+            return;
+          if (type === "forget-password" && !account.emailVerified) return;
           if (!passwordResetEmail)
             throw new Error("Email code delivery is unavailable.");
           await passwordResetEmail.sendOtp({ to: email, otp, type });
