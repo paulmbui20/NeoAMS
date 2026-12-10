@@ -15,6 +15,7 @@
   import { workspace } from "$lib/api/workspace.svelte";
   import Logo from "$lib/components/shell/Logo.svelte";
   import PropertyPicker from "$lib/components/shell/PropertyPicker.svelte";
+  import PwaInstall from "$lib/components/shell/PwaInstall.svelte";
   import Sidebar from "$lib/components/shell/Sidebar.svelte";
   import Toaster from "$lib/components/ui/Toaster.svelte";
   import { KeyRound, Menu, Moon, Sun } from "lucide-svelte";
@@ -24,17 +25,34 @@
   // The pages that stand on their own: no navigation, no frame.
   const bare = $derived(
     page.url.pathname === "/login" ||
+      page.url.pathname === "/forgot-password" ||
+      page.url.pathname === "/reset-password" ||
       page.url.pathname === "/setup" ||
       page.url.pathname === "/change-password",
   );
 
   let mobileOpen = $state(false);
+  let isOnline = $state(true);
   // Read initial dark state from the class the inline script already applied.
   let isDark = $state(
     typeof document !== "undefined"
       ? document.documentElement.classList.contains("dark")
       : false,
   );
+
+  onMount(() => {
+    const updateOnlineState = () => {
+      isOnline = navigator.onLine;
+    };
+    updateOnlineState();
+    window.addEventListener("online", updateOnlineState);
+    window.addEventListener("offline", updateOnlineState);
+
+    return () => {
+      window.removeEventListener("online", updateOnlineState);
+      window.removeEventListener("offline", updateOnlineState);
+    };
+  });
 
   onMount(async () => {
     await session.load();
@@ -55,7 +73,12 @@
 
     if (!session.isSignedIn) {
       // The two entry pages are the only places a signed-out person may be.
-      if (path === "/login" || path === "/setup") return;
+      if (
+        ["/login", "/forgot-password", "/reset-password", "/setup"].includes(
+          path,
+        )
+      )
+        return;
       // A system that has never been installed asks for its first
       // administrator before anything else.
       void setupStatus()
@@ -97,6 +120,9 @@
 
 {#if bare}
   {@render children()}
+  <div class="fixed right-3 top-3 z-40">
+    <PwaInstall />
+  </div>
 {:else}
   <div class="flex min-h-dvh">
     <!-- The navigation. -->
@@ -196,6 +222,7 @@
         />
 
         <div class="flex-1"></div>
+        <PwaInstall />
 
         <button
           type="button"
@@ -225,6 +252,16 @@
           </a>
         {/if}
       </header>
+
+      {#if !isOnline}
+        <div
+          role="status"
+          class="border-b border-warning-line bg-warning-soft px-4 py-2 text-sm text-warning sm:px-6"
+        >
+          You’re offline. Dashboard data and actions need a network connection;
+          private API data is not stored for offline use.
+        </div>
+      {/if}
 
       <main class="flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {@render children()}

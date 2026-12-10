@@ -102,9 +102,27 @@ UPLOAD_DIR=./uploads
 MAX_UPLOAD_BYTES=5242880
 RATE_LIMIT_ENABLED=true
 RATE_LIMIT_SIGN_IN_MAX=10
+# Optional SMTP delivery for password recovery
+# For local Mailpit, SMTP_HOST=localhost and SMTP_PORT=1025 (no auth).
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
+# Defaults to a queue database next to DB_FILE_NAME
+# BUNQUEUE_DATA_PATH=./data/password-reset-queue.sqlite
 ```
 
 `DB_FILE_NAME` is relative to the API process working directory unless an absolute path is used. Ensure its parent directory exists and is writable. Set `UPLOAD_DIR` to a persistent writable directory if uploaded images must survive restarts or deployments.
+
+### Password reset email delivery
+
+The login page's **Forgot your password?** link uses Better Auth's native request and reset endpoints. Configure `SMTP_HOST` and `SMTP_FROM` to enable delivery. SMTP submission requires STARTTLS by default; port `465` uses implicit TLS automatically, or set `SMTP_SECURE=true` for implicit TLS on another port. The unauthenticated loopback Mailpit setup (`localhost:1025`) is exempt so local testing works without TLS. Set both `SMTP_USER` and `SMTP_PASSWORD` when the SMTP server requires authentication. Leave all SMTP values empty to disable password reset delivery.
+
+Reset messages are added durably to a Bunqueue SQLite queue and sent asynchronously by a worker running **inside the API process**. There is no separate worker command or Celery-style process to start. The worker starts with the API, retries transient send failures up to five times with exponential backoff, and resumes persisted jobs after an API restart. Permanent SMTP 5xx rejections are not retried. `BUNQUEUE_DATA_PATH` can point to a writable persistent file; by default the queue database is created beside `DB_FILE_NAME`. In Docker, the default path is on the API's persistent `/data` volume. Queue payloads encrypt the recipient and reset link with a key derived from `BETTER_AUTH_SECRET`; keep that secret stable while jobs may still be queued.
+
+The request endpoint keeps Better Auth's generic response for unknown email addresses. If an account exists but SMTP is not configured or credentials are incomplete, the request returns an error instead of claiming that an email was queued. Mail is delivered at least once: if the SMTP server accepts a message but the worker stops before recording completion, a retry can send the same reset link again. The link is single-use.
 
 Generate a secret for local or production use with:
 
@@ -193,7 +211,7 @@ The complete, interactive OpenAPI reference is available at [`/reference`](http:
 | Route                                                                                                  | Methods                                 | Purpose and access                                                                                                                                |
 | :----------------------------------------------------------------------------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/api/v1/setup/status`, `/api/v1/setup`                                                                | `GET`, `POST`                           | Check whether first-run setup is needed and create the initial administrator; setup is available only before installation.                        |
-| `/api/auth/*`                                                                                          | `GET`, `POST`                           | Better Auth sign-in, sign-out, and session endpoints.                                                                                             |
+| `/api/auth/*`                                                                                          | `GET`, `POST`                           | Better Auth sign-in, sign-out, session, and password-reset endpoints.                                                                             |
 | `/api/v1/me`                                                                                           | `GET`                                   | Current signed-in user, accessible properties, and guest profile.                                                                                 |
 | `/api/v1/me/password`                                                                                  | `POST`                                  | Change the current user's password.                                                                                                               |
 | `/api/v1/me/guest`                                                                                     | `GET`, `PUT`                            | Read or update the signed-in guest profile.                                                                                                       |
@@ -224,6 +242,8 @@ The complete, interactive OpenAPI reference is available at [`/reference`](http:
 | `/api/v1/uploads/:filename`                                                                            | `GET`                                   | Serve a public listing image.                                                                                                                     |
 
 The `...` suffix groups related subroutes; it is descriptive, not a literal endpoint. The OpenAPI reference lists each method and schema.
+
+Password recovery is provided by Better Auth under `/api/auth/*`: `POST /api/auth/request-password-reset` queues a reset email when SMTP is configured; the email link returns to the frontend reset page, which submits `POST /api/auth/reset-password` with the token and new password. Successful resets revoke existing sessions.
 
 ---
 

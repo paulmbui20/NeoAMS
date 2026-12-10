@@ -1,6 +1,8 @@
 {
-  "name": "NeoAMS",
+  "id": "/",
+  "name": "NeoAMS Staff Dashboard",
   "short_name": "NeoAMS",
+  "description": "Manage bookings and day-to-day property operations.",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

@@ -57,4 +57,28 @@ describe("the sign-in rate limit", () => {
     });
     expect(res.statusCode).toBe(200);
   });
+
+  it("limits password reset requests even when SMTP is unavailable", async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await ctx.app.inject({
+        method: "POST",
+        url: "/api/auth/request-password-reset",
+        payload: {
+          email: "nobody@example.com",
+          redirectTo: "http://localhost:5173/reset-password",
+        },
+      });
+      expect(res.statusCode).toBe(503);
+    }
+
+    const limited = await ctx.app.inject({
+      method: "POST",
+      url: "/api/auth/request-password-reset",
+      payload: {
+        email: "nobody@example.com",
+        redirectTo: "http://localhost:5173/reset-password",
+      },
+    });
+    expect(limited.statusCode).toBe(429);
+  });
 });

@@ -15,6 +15,15 @@ runMigrations(db);
 const container = createContainer(env, db);
 const app = buildApp(container);
 
+const passwordResetWorker = container.services.passwordResetEmail.startWorker();
+app.addHook("onClose", async () => {
+  try {
+    await passwordResetWorker?.close();
+  } finally {
+    container.services.passwordResetEmail.close();
+  }
+});
+
 // Tidy expired holds. Availability already ignores them, so this is housekeeping, not correctness.
 setInterval(() => {
   try {

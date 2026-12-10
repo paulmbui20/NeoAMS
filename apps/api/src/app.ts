@@ -193,7 +193,7 @@ export function buildApp(c: Container) {
     },
   });
 
-  app.register(authRoutes(c.auth));
+  app.register(authRoutes(c.auth, c.services.passwordResetEmail));
   app.register(setupRoutes(deps), { prefix: "/api/v1" });
   app.register(adminRoutes(deps), { prefix: "/api/v1/admin" });
   app.register(uploadRoutes(deps), { prefix: "/api/v1" });

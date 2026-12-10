@@ -32,7 +32,7 @@ export const meRoutes =
     app.post("/me/password", authGuard, async (req, reply) => {
       const { currentPassword, newPassword } = parse(
         s.object({
-          currentPassword: s.size(s.string(), 10, 100),
+          currentPassword: s.size(s.string(), 10, 128),
           newPassword: s.size(s.string(), 10, 100),
         }),
         req.body,
