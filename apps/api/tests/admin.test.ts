@@ -659,6 +659,22 @@ describe("admin area", () => {
     });
     const oldCookie = await signIn(ctx, "reset-me@example.com");
 
+    const tooLong = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/admin/users/${target.id}/reset-password`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { newPassword: "A".repeat(101) },
+    });
+    expect(tooLong.statusCode).toBe(400);
+
+    const tooLongBetterAuth = await ctx.app.inject({
+      method: "POST",
+      url: "/api/auth/admin/set-user-password",
+      headers: { cookie, "content-type": "application/json" },
+      payload: { userId: target.id, newPassword: "A".repeat(101) },
+    });
+    expect(tooLongBetterAuth.statusCode).not.toBe(200);
+
     const res = await ctx.app.inject({
       method: "POST",
       url: `/api/v1/admin/users/${target.id}/reset-password`,

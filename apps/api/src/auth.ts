@@ -1,11 +1,20 @@
 // src/auth.ts
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin } from "better-auth/plugins";
 import type { Db } from "./db";
 import * as schema from "./db/schema";
 import type { Env } from "./env";
 import type { PasswordResetEmailService } from "./services/password-reset-email";
+
+const passwordFields: Record<string, string> = {
+  "/sign-up/email": "password",
+  "/change-password": "newPassword",
+  "/reset-password": "newPassword",
+  "/admin/create-user": "password",
+  "/admin/set-user-password": "newPassword",
+};
 
 export const createAuth = (
   db: Db,
@@ -19,12 +28,26 @@ export const createAuth = (
       disableSignUp: true, // Disable public sign-ups as per spec
       revokeSessionsOnPasswordReset: true,
       minPasswordLength: 10,
-      maxPasswordLength: 100,
+      maxPasswordLength: 128,
       sendResetPassword: async ({ user, url }) => {
         if (!passwordResetEmail)
           throw new Error("Password reset email delivery is unavailable.");
         await passwordResetEmail.enqueue({ to: user.email, url });
       },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const field = passwordFields[ctx.path ?? ""];
+        const password = field ? ctx.body?.[field] : undefined;
+        if (
+          typeof password === "string" &&
+          (password.length < 10 || password.length > 100)
+        ) {
+          throw APIError.fromStatus("BAD_REQUEST", {
+            message: "Passwords must be between 10 and 100 characters.",
+          });
+        }
+      }),
     },
     trustedOrigins: [
       env.FRONTEND_URL,

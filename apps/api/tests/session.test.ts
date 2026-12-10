@@ -12,7 +12,8 @@ import {
   signIn,
   type TestCtx,
 } from "./helpers";
-import { user } from "../src/db/schema/auth";
+import { eq } from "drizzle-orm";
+import { account, user } from "../src/db/schema/auth";
 
 /** The session cookie of a response, if there is one. */
 function sessionCookie(res: { headers: Record<string, unknown> }) {
@@ -124,6 +125,60 @@ describe("the session of a person", () => {
     });
     expect(live.statusCode).toBe(200);
     expect(live.json().user.email).toBe("changer@example.com");
+  });
+
+  it("verifies an existing password up to 128 characters", async () => {
+    const currentPassword = "A".repeat(128);
+    const person = await createUser(ctx, {
+      email: "long-password@example.com",
+      password: "Initial123!",
+    });
+    const passwordHash = await (
+      await ctx.auth.$context
+    ).password.hash(currentPassword);
+    const credential = ctx.db
+      .select()
+      .from(account)
+      .all()
+      .find(
+        (row) => row.userId === person.id && row.providerId === "credential",
+      )!;
+    ctx.db
+      .update(account)
+      .set({ password: passwordHash })
+      .where(eq(account.id, credential.id))
+      .run();
+    const cookie = await signIn(
+      ctx,
+      "long-password@example.com",
+      currentPassword,
+    );
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: "/api/v1/me/password",
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        currentPassword,
+        newPassword: "AValidNewPass1!",
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("rejects a new password over 100 characters on the direct auth route", async () => {
+    const cookie = await signIn(ctx, "session-owner@example.com");
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: "/api/auth/change-password",
+      headers: { cookie, "content-type": "application/json" },
+      payload: {
+        currentPassword: "Test1234#!",
+        newPassword: "A".repeat(101),
+      },
+    });
+
+    expect(res.statusCode).not.toBe(200);
   });
 
   it("lets the new password sign in, and not the old one", async () => {

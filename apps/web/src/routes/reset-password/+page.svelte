@@ -40,6 +40,7 @@
         token,
         newPassword: password,
       });
+      await session.ready();
       session.clear();
       done = true;
       password = "";
