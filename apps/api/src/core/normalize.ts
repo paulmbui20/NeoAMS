@@ -19,5 +19,18 @@ export function normalizePhone(raw: string): string {
   return out;
 }
 
+/** Kenyan formats (07xx, 01xx, 254…, +254…) → +254…; rejects other countries. */
+export function normalizeKenyanPhone(raw: string): string {
+  const phone = normalizePhone(raw);
+  if (!/^\+254[17]\d{8}$/.test(phone)) {
+    throw new ValidationError(
+      "Invalid Kenyan phone number",
+      undefined,
+      "INVALID_PHONE",
+    );
+  }
+  return phone;
+}
+
 /** ID numbers, booking references, M-Pesa codes: no spaces, uppercase. */
 export const normalizeCode = (s: string) => s.replace(/\s+/g, "").toUpperCase();

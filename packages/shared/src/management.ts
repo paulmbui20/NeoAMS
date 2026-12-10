@@ -140,11 +140,13 @@ export const CreateAdminUser = s.object({
   role: s.optional(s.enums(userRoles)),
   tempPassword: s.optional(text(10, 100)),
   mustChangePassword: s.optional(s.boolean()),
+  phone: s.optional(text(7, 20)),
 });
 
 export const UpdateAdminUser = s.type({
   name: s.optional(text(1, 100)),
   role: s.optional(s.enums(userRoles)),
+  phone: s.optional(text(7, 20)),
 });
 
 export const BanUser = s.object({

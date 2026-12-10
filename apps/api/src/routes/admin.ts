@@ -220,6 +220,9 @@ export const adminRoutes =
       if (patch.name !== undefined) {
         current = users.setName(id, patch.name);
       }
+      if (patch.phone !== undefined) {
+        current = users.setPhone(id, patch.phone);
+      }
       if (patch.role !== undefined) {
         current = admin.setUserRole(id, patch.role, req.user.id, req.user.role);
       }

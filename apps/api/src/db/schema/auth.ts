@@ -10,6 +10,7 @@ export const user = sqliteTable("user", {
     .default(false)
     .notNull(),
   image: text("image"),
+  phone: text("phone"),
   // Global role only. Per-property roles live in property_staff.
   role: text("role", { enum: userRoles }).default("user").notNull(),
   banned: integer("banned", { mode: "boolean" }).default(false).notNull(),

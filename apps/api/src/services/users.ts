@@ -12,6 +12,7 @@ import type { Db } from "../db";
 import { account, session, user } from "../db/schema/auth";
 import type { UserRole } from "@neoams/shared";
 import type { Auth } from "../auth";
+import { normalizeKenyanPhone } from "../core/normalize";
 
 export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
   const countAdmins = () =>
@@ -38,6 +39,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
     role?: UserRole;
     tempPassword?: string;
     mustChangePassword?: boolean;
+    phone?: string;
   }) => {
     if (findByEmail(input.email)) {
       throw new ConflictError(
@@ -61,6 +63,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
       },
     } as never)) as unknown as { user: { id: string } };
     const id = created.user.id;
+    if (input.phone !== undefined) setPhone(id, input.phone);
     if (input.mustChangePassword) {
       db.update(user)
         .set({ mustChangePassword: true })
@@ -143,6 +146,22 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
     return findById(userId)!;
   };
 
+  const setPhone = (userId: string, phone: string | null) => {
+    const target = findById(userId);
+    if (!target) throw new NotFoundError("User");
+    db.update(user)
+      .set({
+        phone:
+          phone === null || phone.trim() === ""
+            ? null
+            : normalizeKenyanPhone(phone),
+        updatedAt: new Date(),
+      })
+      .where(eq(user.id, userId))
+      .run();
+    return findById(userId)!;
+  };
+
   /**
    * Change the global role. Guards the last admin and self-demotion.
    * `actorId` is the person making the change.
@@ -199,6 +218,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
         id: user.id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
         banned: user.banned,
         banReason: user.banReason,
@@ -230,6 +250,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
     findByEmail,
     create,
     setName,
+    setPhone,
     setPassword,
     revokeSessions,
     ban,

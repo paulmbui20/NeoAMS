@@ -35,6 +35,29 @@ describe("admin area", () => {
     await ctx.close();
   });
 
+  it("normalizes optional Kenyan phone numbers on admin account updates", async () => {
+    const target = await createUser(ctx, {
+      email: "phone-target@example.com",
+      password: "Test1234#!",
+    });
+    const updated = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/admin/users/${target.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { phone: "0712 345 678" },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().phone).toBe("+254712345678");
+
+    const invalid = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/admin/users/${target.id}`,
+      headers: { cookie, "content-type": "application/json" },
+      payload: { phone: "+14155552671" },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
   /* ------------------------------------------------------------ properties */
 
   it("creates a property with its first owner", async () => {
