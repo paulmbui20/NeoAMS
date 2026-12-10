@@ -1587,7 +1587,10 @@
         {#if assignableOwnerAccounts.length === 0}
           <p class="text-xs text-ink-muted">
             No other accounts are available. Create one in
-            <a class="font-medium text-ink underline" href="/admin/accounts">
+            <a
+              class="font-medium text-ink underline"
+              href="/staff?view=accounts"
+            >
               Accounts
             </a>, then assign them here.
           </p>

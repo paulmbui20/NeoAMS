@@ -23,6 +23,7 @@ const only = (...p: Permission[]): ReadonlySet<Permission> => new Set(p);
 export const rolePermissions: Record<PropertyRole, ReadonlySet<Permission>> = {
   owner: new Set(permissions),
   manager: only(
+    "staff:manage",
     "catalog:manage",
     "roomStatus:write",
     "guest:read",

@@ -36,6 +36,76 @@ export function runMigrations(
   }
   const client =
     "$client" in db ? (db as Db).$client : (db as unknown as Database);
+
+  const foreignKeysEnabled =
+    Number(
+      (
+        client.query("PRAGMA foreign_keys").get() as
+          { foreign_keys?: number } | undefined
+      )?.foreign_keys ?? 0,
+    ) === 1;
+  client.run("PRAGMA busy_timeout = 5000");
+
+  // `drizzle-kit push` can apply a schema change without adding its migration
+  // to this runner's ledger. On the next startup, an equivalent generated
+  // `ALTER TABLE ... ADD` is already satisfied. Skip only that exact case;
+  // all other SQL errors must still fail the migration.
+  const runStatement = (statement: string) => {
+    const uncommented = stripLeadingSqlComments(statement);
+    const addColumn = uncommented.match(
+      /^ALTER\s+TABLE\s+(?:"((?:[^"]|"")+)"|`((?:[^`]|``)+)`|\[([^\]]+)\]|([\w]+))\s+ADD(?:\s+COLUMN)?\s+(?:"((?:[^"]|"")+)"|`((?:[^`]|``)+)`|\[([^\]]+)\]|([\w]+))\s+(.+)$/i,
+    );
+    if (addColumn) {
+      const tableName = (
+        addColumn[1] ??
+        addColumn[2] ??
+        addColumn[3] ??
+        addColumn[4] ??
+        ""
+      )
+        .replace(/""/g, '"')
+        .replace(/``/g, "`");
+      const columnName = (
+        addColumn[5] ??
+        addColumn[6] ??
+        addColumn[7] ??
+        addColumn[8] ??
+        ""
+      )
+        .replace(/""/g, '"')
+        .replace(/``/g, "`");
+      const definition = addColumn[9]?.trim() ?? "";
+      const quotedTable = tableName.replace(/"/g, '""');
+      const columns = client
+        .query(`PRAGMA table_info("${quotedTable}")`)
+        .all() as Array<{
+        name: string;
+        type: string;
+        notnull: number;
+        dflt_value: string | null;
+      }>;
+      const existing = columns.find(
+        (column) => column.name.toLowerCase() === columnName.toLowerCase(),
+      );
+      if (existing) {
+        const rawExpectedType = definition.split(/[\s(]/, 1)[0] ?? "";
+        const expectedType = rawExpectedType
+          ? sqliteAffinity(rawExpectedType)
+          : null;
+        const actualType = existing.type ? sqliteAffinity(existing.type) : null;
+        if (expectedType && actualType && actualType !== expectedType) {
+          throw new Error(
+            `Cannot skip migration: ${tableName}.${columnName} exists with ${actualType} affinity, expected ${expectedType}.`,
+          );
+        }
+        console.warn(
+          `[migrations] Skipping already-present column ${tableName}.${columnName}; verify schema drift manually.`,
+        );
+        return;
+      }
+    }
+    client.run(statement);
+  };
   client.run("PRAGMA foreign_keys = OFF");
   try {
     client.run(`CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
@@ -62,21 +132,20 @@ export function runMigrations(
     }
     const folders = readdirSync(folder)
       .filter((name) => existsSync(join(folder, name, "migration.sql")))
-      .sort();
-    const folderMillis = new Map(
-      folders.map((name) => {
-        const stamp = name.slice(0, 14);
-        const millis = Date.UTC(
-          Number(stamp.slice(0, 4)),
-          Number(stamp.slice(4, 6)) - 1,
-          Number(stamp.slice(6, 8)),
-          Number(stamp.slice(8, 10)),
-          Number(stamp.slice(10, 12)),
-          Number(stamp.slice(12, 14)),
-        );
-        return [millis, name] as const;
-      }),
-    );
+      .sort((a, b) => {
+        const aTime = migrationTimestamp(a);
+        const bTime = migrationTimestamp(b);
+        if (aTime !== null && bTime !== null)
+          return aTime - bTime || a.localeCompare(b);
+        if (aTime !== null) return -1;
+        if (bTime !== null) return 1;
+        return a.localeCompare(b);
+      });
+    const folderMillis = new Map<number, string>();
+    for (const name of folders) {
+      const timestamp = migrationTimestamp(name);
+      if (timestamp !== null) folderMillis.set(timestamp, name);
+    }
     const legacyRows = client
       .query(
         "SELECT id, created_at FROM __drizzle_migrations WHERE name IS NULL",
@@ -84,7 +153,8 @@ export function runMigrations(
       .all() as Array<{ id: number; created_at: number | null }>;
     for (const row of legacyRows) {
       if (row.created_at === null) continue;
-      const name = folderMillis.get(Number(row.created_at));
+      const raw = Number(row.created_at);
+      const name = folderMillis.get(raw) ?? folderMillis.get(raw * 1000);
       if (!name) continue;
       client
         .query("UPDATE __drizzle_migrations SET name = ? WHERE id = ?")
@@ -97,7 +167,7 @@ export function runMigrations(
           .all() as Array<{ name: string }>
       ).map((row) => row.name),
     );
-    client.run("BEGIN");
+    client.run("BEGIN IMMEDIATE");
     try {
       for (const name of folders) {
         if (applied.has(name)) continue;
@@ -105,7 +175,7 @@ export function runMigrations(
         const sql = readFileSync(file, "utf8");
         for (const statement of sql.split("--> statement-breakpoint")) {
           const trimmed = statement.trim();
-          if (trimmed) client.run(trimmed);
+          if (trimmed) runStatement(trimmed);
         }
         client
           .query(
@@ -113,7 +183,7 @@ export function runMigrations(
           )
           .run(
             `${name}:${sql.length}`,
-            Number(name.slice(0, 14)) || null,
+            migrationTimestamp(name),
             name,
             new Date().toISOString(),
           );
@@ -126,11 +196,15 @@ export function runMigrations(
       }
       client.run("COMMIT");
     } catch (error) {
-      client.run("ROLLBACK");
+      try {
+        client.run("ROLLBACK");
+      } catch {
+        // BEGIN IMMEDIATE may have failed before a transaction was opened.
+      }
       throw error;
     }
   } finally {
-    client.run("PRAGMA foreign_keys = ON");
+    client.run(`PRAGMA foreign_keys = ${foreignKeysEnabled ? "ON" : "OFF"}`);
   }
   const violations = client.query("PRAGMA foreign_key_check").all();
   if (violations.length > 0) {
@@ -138,4 +212,46 @@ export function runMigrations(
       `Database migrations left ${violations.length} foreign-key violation(s).`,
     );
   }
+}
+
+function migrationTimestamp(name: string): number | null {
+  const match = name.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second] = match;
+  const millis = Date.UTC(
+    +year!,
+    +month! - 1,
+    +day!,
+    +hour!,
+    +minute!,
+    +second!,
+  );
+  return Number.isFinite(millis) ? millis : null;
+}
+
+function stripLeadingSqlComments(sql: string): string {
+  let rest = sql.trimStart();
+  while (rest.startsWith("--") || rest.startsWith("/*")) {
+    if (rest.startsWith("--")) {
+      const newline = rest.indexOf("\n");
+      if (newline < 0) return "";
+      rest = rest.slice(newline + 1).trimStart();
+      continue;
+    }
+    const close = rest.indexOf("*/", 2);
+    if (close < 0) return "";
+    rest = rest.slice(close + 2).trimStart();
+  }
+  return rest;
+}
+
+function sqliteAffinity(declaredType: string): string {
+  const type = declaredType.toUpperCase();
+  if (type.includes("INT")) return "INTEGER";
+  if (["CHAR", "CLOB", "TEXT"].some((part) => type.includes(part)))
+    return "TEXT";
+  if (!type || type.includes("BLOB")) return "BLOB";
+  if (["REAL", "FLOA", "DOUB"].some((part) => type.includes(part)))
+    return "REAL";
+  return "NUMERIC";
 }

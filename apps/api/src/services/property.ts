@@ -13,6 +13,7 @@ import { counties, properties, propertyStaff, towns } from "../db/schema";
 import { user } from "../db/schema/auth";
 import type { PropertyRole } from "@neoams/shared";
 import type { UsersService } from "./users";
+import { normalizeKenyanPhone } from "../core/normalize";
 
 export const createPropertyService = ({
   db,
@@ -98,14 +99,20 @@ export const createPropertyService = ({
     return get(propertyId);
   };
 
-  const listStaff = (propertyId: number) =>
-    db
+  const listStaff = (
+    propertyId: number,
+    actor: { id: string; role: string },
+  ) => {
+    const rows = db
       .select({
         id: propertyStaff.id,
         userId: propertyStaff.userId,
         role: propertyStaff.role,
+        globalRole: user.role,
         name: user.name,
         email: user.email,
+        phone: user.phone,
+        image: user.image,
         banned: user.banned,
         mustChangePassword: user.mustChangePassword,
         createdAt: propertyStaff.createdAt,
@@ -115,6 +122,230 @@ export const createPropertyService = ({
       .where(eq(propertyStaff.propertyId, propertyId))
       .orderBy(desc(propertyStaff.createdAt))
       .all();
+    const publicRows = (visible: typeof rows) =>
+      visible.map(({ globalRole: _globalRole, ...row }) => row);
+    if (actor.role === "admin") return publicRows(rows);
+    const actorRole = db
+      .select({ role: propertyStaff.role })
+      .from(propertyStaff)
+      .where(
+        and(
+          eq(propertyStaff.propertyId, propertyId),
+          eq(propertyStaff.userId, actor.id),
+        ),
+      )
+      .get()?.role;
+    const hierarchy = [
+      "owner",
+      "manager",
+      "receptionist",
+      "accountant",
+      "staff",
+    ];
+    const actorRank = actorRole ? hierarchy.indexOf(actorRole) : -1;
+    if (actorRank < 0) return [];
+    return publicRows(
+      rows.filter(
+        (row) =>
+          row.globalRole !== "admin" &&
+          hierarchy.indexOf(row.role) >= actorRank,
+      ),
+    );
+  };
+
+  /** Edit account contact details only; authorization is evaluated against the
+   * target's property role so global roles and unrelated fields stay protected. */
+  const updateStaffAccount = (
+    propertyId: number,
+    staffId: number,
+    patch: {
+      name?: string;
+      email?: string;
+      image?: string | null;
+      phone?: string | null;
+    },
+    actor: { id: string; role: string; isGlobalAdmin: boolean },
+  ) => {
+    const rosterEntry = db
+      .select()
+      .from(propertyStaff)
+      .where(
+        and(
+          eq(propertyStaff.id, staffId),
+          eq(propertyStaff.propertyId, propertyId),
+        ),
+      )
+      .get();
+    if (!rosterEntry) throw new NotFoundError("Staff member");
+    const userId = rosterEntry.userId;
+    const target = db.select().from(user).where(eq(user.id, userId)).get();
+    if (!target) throw new NotFoundError("Staff member");
+    if (!actor.isGlobalAdmin) {
+      const actorRole = db
+        .select({ role: propertyStaff.role })
+        .from(propertyStaff)
+        .where(
+          and(
+            eq(propertyStaff.propertyId, propertyId),
+            eq(propertyStaff.userId, actor.id),
+          ),
+        )
+        .get()?.role;
+      const targetRole = rosterEntry.role;
+      if (!actorRole || !targetRole) throw new NotFoundError("Staff member");
+      const hierarchy = [
+        "owner",
+        "manager",
+        "receptionist",
+        "accountant",
+        "staff",
+      ];
+      if (
+        hierarchy.indexOf(targetRole) < 0 ||
+        hierarchy.indexOf(targetRole) < hierarchy.indexOf(actorRole)
+      ) {
+        throw new ForbiddenError(
+          "ACCOUNT_SCOPE_FORBIDDEN",
+          "You cannot edit this account",
+        );
+      }
+    }
+    if (
+      patch.email !== undefined &&
+      patch.email !== target.email &&
+      db.select().from(user).where(eq(user.email, patch.email)).get()
+    ) {
+      throw new ConflictError(
+        "EMAIL_IN_USE",
+        "That email is already registered",
+      );
+    }
+    const values = { ...patch, updatedAt: new Date() };
+    if (patch.phone !== undefined)
+      values.phone =
+        patch.phone === null || patch.phone.trim() === ""
+          ? null
+          : normalizeKenyanPhone(patch.phone);
+    db.update(user).set(values).where(eq(user.id, userId)).run();
+    return db
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        image: user.image,
+      })
+      .from(user)
+      .where(eq(user.id, userId))
+      .get()!;
+  };
+
+  const banStaffAccount = (
+    propertyId: number,
+    staffId: number,
+    reason: string | undefined,
+    actor: { id: string; role: string; isGlobalAdmin: boolean },
+  ) => {
+    const rosterEntry = db
+      .select()
+      .from(propertyStaff)
+      .where(
+        and(
+          eq(propertyStaff.id, staffId),
+          eq(propertyStaff.propertyId, propertyId),
+        ),
+      )
+      .get();
+    if (!rosterEntry) throw new NotFoundError("Staff member");
+    const target = db
+      .select()
+      .from(user)
+      .where(eq(user.id, rosterEntry.userId))
+      .get();
+    if (!target) throw new NotFoundError("Staff member");
+    if (!actor.isGlobalAdmin) {
+      const actorRole = db
+        .select({ role: propertyStaff.role })
+        .from(propertyStaff)
+        .where(
+          and(
+            eq(propertyStaff.propertyId, propertyId),
+            eq(propertyStaff.userId, actor.id),
+          ),
+        )
+        .get()?.role;
+      const hierarchy = [
+        "owner",
+        "manager",
+        "receptionist",
+        "accountant",
+        "staff",
+      ];
+      if (
+        target.role === "admin" ||
+        !actorRole ||
+        hierarchy.indexOf(rosterEntry.role) < hierarchy.indexOf(actorRole)
+      )
+        throw new ForbiddenError(
+          "ACCOUNT_SCOPE_FORBIDDEN",
+          "You cannot ban this account",
+        );
+    }
+    return users.ban(target.id, reason);
+  };
+
+  const unbanStaffAccount = (
+    propertyId: number,
+    staffId: number,
+    actor: { id: string; role: string; isGlobalAdmin: boolean },
+  ) => {
+    const rosterEntry = db
+      .select()
+      .from(propertyStaff)
+      .where(
+        and(
+          eq(propertyStaff.id, staffId),
+          eq(propertyStaff.propertyId, propertyId),
+        ),
+      )
+      .get();
+    if (!rosterEntry) throw new NotFoundError("Staff member");
+    const target = db
+      .select()
+      .from(user)
+      .where(eq(user.id, rosterEntry.userId))
+      .get();
+    if (!target) throw new NotFoundError("Staff member");
+    if (!actor.isGlobalAdmin) {
+      const actorRole = db
+        .select({ role: propertyStaff.role })
+        .from(propertyStaff)
+        .where(
+          and(
+            eq(propertyStaff.propertyId, propertyId),
+            eq(propertyStaff.userId, actor.id),
+          ),
+        )
+        .get()?.role;
+      const hierarchy = [
+        "owner",
+        "manager",
+        "receptionist",
+        "accountant",
+        "staff",
+      ];
+      if (
+        target.role === "admin" ||
+        !actorRole ||
+        hierarchy.indexOf(rosterEntry.role) < hierarchy.indexOf(actorRole)
+      )
+        throw new ForbiddenError(
+          "ACCOUNT_SCOPE_FORBIDDEN",
+          "You cannot unban this account",
+        );
+    }
+    return users.unban(target.id);
+  };
 
   const countOwners = (propertyId: number) =>
     db
@@ -349,6 +580,9 @@ export const createPropertyService = ({
     get,
     update,
     listStaff,
+    updateStaffAccount,
+    banStaffAccount,
+    unbanStaffAccount,
     countOwners,
     addStaff,
     setRole,

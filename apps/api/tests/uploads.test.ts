@@ -12,20 +12,46 @@ import {
 import { createContainer } from "../src/container";
 import { detectImage } from "../src/core/uploads";
 
-/** A tiny but genuine PNG: the 8-byte signature plus an IHDR chunk. */
+/** Tiny structurally valid PNG container fixture. CRC is omitted by the
+ * structural validator, but every chunk length and boundary is accurate. */
+function pngChunk(kind: string, data: number[]): number[] {
+  const length = data.length;
+  return [
+    length >>> 24,
+    length >>> 16,
+    length >>> 8,
+    length,
+    ...kind.split("").map((c) => c.charCodeAt(0)),
+    ...data,
+    0,
+    0,
+    0,
+    0,
+  ];
+}
 const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
-  0x48, 0x44, 0x52,
+  0x89,
+  0x50,
+  0x4e,
+  0x47,
+  0x0d,
+  0x0a,
+  0x1a,
+  0x0a,
+  ...pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
+  ...pngChunk("IDAT", [0]),
+  ...pngChunk("IEND", []),
 ]);
 
-/** A genuine JPEG header. */
+/** Minimal framed JPEG fixture (SOF + SOS + EOI). */
 const JPEG_BYTES = new Uint8Array([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  0xff, 0xd8, 0xff, 0xc0, 0, 2, 0xff, 0xda, 0, 2, 0xff, 0xd9,
 ]);
 
-/** A RIFF/WEBP header. */
+/** Minimal RIFF/WEBP container with an image chunk. */
 const WEBP_BYTES = new Uint8Array([
-  0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  0x52, 0x49, 0x46, 0x46, 12, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
+  0x20, 0, 0, 0, 0,
 ]);
 
 /** A PDF, which must never be accepted as an image. */

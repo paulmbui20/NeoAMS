@@ -145,8 +145,14 @@ export const CreateAdminUser = s.object({
 
 export const UpdateAdminUser = s.type({
   name: s.optional(text(1, 100)),
+  email: s.optional(Email),
+  image: s.optional(
+    s.nullable(
+      s.pattern(text(1, 300), /^\/uploads\/[a-f0-9-]+\.(?:jpg|png|webp)$/),
+    ),
+  ),
   role: s.optional(s.enums(userRoles)),
-  phone: s.optional(text(7, 20)),
+  phone: s.optional(s.nullable(text(7, 20))),
 });
 
 export const BanUser = s.object({

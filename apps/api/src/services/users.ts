@@ -10,6 +10,7 @@ import {
 } from "../core/errors";
 import type { Db } from "../db";
 import { account, session, user } from "../db/schema/auth";
+import { properties, propertyStaff } from "../db/schema";
 import type { UserRole } from "@neoams/shared";
 import type { Auth } from "../auth";
 import { normalizeKenyanPhone } from "../core/normalize";
@@ -162,6 +163,47 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
     return findById(userId)!;
   };
 
+  const setAccountDetails = (
+    userId: string,
+    patch: {
+      name?: string;
+      email?: string;
+      phone?: string | null;
+      image?: string | null;
+    },
+  ) => {
+    const target = findById(userId);
+    if (!target) throw new NotFoundError("User");
+    if (
+      patch.email &&
+      patch.email !== target.email &&
+      findByEmail(patch.email)
+    ) {
+      throw new ConflictError(
+        "EMAIL_IN_USE",
+        "That email is already registered",
+      );
+    }
+    db.update(user)
+      .set({
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.email !== undefined ? { email: patch.email } : {}),
+        ...(patch.phone !== undefined
+          ? {
+              phone:
+                patch.phone === null || patch.phone.trim() === ""
+                  ? null
+                  : normalizeKenyanPhone(patch.phone),
+            }
+          : {}),
+        ...(patch.image !== undefined ? { image: patch.image } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(user.id, userId))
+      .run();
+    return findById(userId)!;
+  };
+
   /**
    * Change the global role. Guards the last admin and self-demotion.
    * `actorId` is the person making the change.
@@ -218,6 +260,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
         id: user.id,
         name: user.name,
         email: user.email,
+        image: user.image,
         phone: user.phone,
         role: user.role,
         banned: user.banned,
@@ -231,7 +274,16 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
       .orderBy(desc(user.createdAt))
       .limit(query.limit)
       .offset(query.offset)
-      .all();
+      .all()
+      .map((row) => ({
+        ...row,
+        properties: db
+          .select({ id: properties.id, name: properties.name })
+          .from(propertyStaff)
+          .innerJoin(properties, eq(properties.id, propertyStaff.propertyId))
+          .where(eq(propertyStaff.userId, row.id))
+          .all(),
+      }));
     const total =
       db
         .select({ c: sql<number>`count(*)` })
@@ -251,6 +303,7 @@ export const createUsersService = ({ db, auth }: { db: Db; auth: Auth }) => {
     create,
     setName,
     setPhone,
+    setAccountDetails,
     setPassword,
     revokeSessions,
     ban,

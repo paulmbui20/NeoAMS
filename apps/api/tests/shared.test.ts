@@ -148,8 +148,8 @@ describe("permission map", () => {
     expect([...rolePermissions.staff]).toEqual(["roomStatus:write"]);
   });
 
-  it("keeps staff management away from the manager", () => {
-    expect(rolePermissions.manager.has("staff:manage")).toBe(false);
+  it("allows managers to manage staff with property-scoped authorization", () => {
+    expect(rolePermissions.manager.has("staff:manage")).toBe(true);
     expect(rolePermissions.owner.has("staff:manage")).toBe(true);
   });
 });

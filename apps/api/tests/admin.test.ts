@@ -586,6 +586,64 @@ describe("admin area", () => {
     ).toBe("owner");
   });
 
+  it("scopes roster visibility and account edits by property role", async () => {
+    const seeded = seedProperty(ctx, "Scoped Account Lodge");
+    const owner = await createUser(ctx, { email: "scope-owner@example.com" });
+    const manager = await createUser(ctx, {
+      email: "scope-manager@example.com",
+    });
+    const staffMember = await createUser(ctx, {
+      email: "scope-staff@example.com",
+    });
+    assignStaff(ctx, seeded.property.id, owner.id, "owner");
+    assignStaff(ctx, seeded.property.id, manager.id, "manager");
+    assignStaff(ctx, seeded.property.id, staffMember.id, "staff");
+    assignStaff(ctx, seeded.property.id, adminId, "owner");
+    const managerCookie = await signIn(ctx, manager.email);
+    const ownerCookie = await signIn(ctx, owner.email);
+
+    const managerRoster = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${seeded.property.id}/staff`,
+      headers: { cookie: managerCookie },
+    });
+    expect(managerRoster.statusCode).toBe(200);
+    expect(
+      managerRoster
+        .json()
+        .data.map((row: { userId: string }) => row.userId)
+        .sort(),
+    ).toEqual([manager.id, staffMember.id].sort());
+    const ownerRoster = await ctx.app.inject({
+      method: "GET",
+      url: `/api/v1/properties/${seeded.property.id}/staff`,
+      headers: { cookie: ownerCookie },
+    });
+    expect(ownerRoster.statusCode).toBe(200);
+    expect(
+      ownerRoster
+        .json()
+        .data.map((row: { userId: string }) => row.userId)
+        .sort(),
+    ).toEqual([owner.id, manager.id, staffMember.id].sort());
+
+    const ownerEntry = ctx.db
+      .select()
+      .from(propertyStaff)
+      .all()
+      .find(
+        (row) =>
+          row.propertyId === seeded.property.id && row.userId === owner.id,
+      )!;
+    const deniedEdit = await ctx.app.inject({
+      method: "PATCH",
+      url: `/api/v1/properties/${seeded.property.id}/staff/${ownerEntry.id}/account`,
+      headers: { cookie: managerCookie, "content-type": "application/json" },
+      payload: { name: "Unauthorized edit" },
+    });
+    expect(deniedEdit.statusCode).toBe(403);
+  });
+
   /* ----------------------------------------------------------------- users */
 
   it("creates a user who must change the password", async () => {

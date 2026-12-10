@@ -48,6 +48,9 @@
   let uploadOpen = $state(false);
   let imageTarget = $state<ImageTarget | null>(null);
   let imageFile = $state<File | null>(null);
+  let imageFileError = $state("");
+  let imageDragOver = $state(false);
+  let imagePreviewUrl = $state("");
   let imageAltText = $state("");
   let imageIsPrimary = $state(false);
 
@@ -148,11 +151,39 @@
   });
 
   function openImageUpload(target: ImageTarget) {
+    if (imagePreviewUrl.startsWith("blob:"))
+      URL.revokeObjectURL(imagePreviewUrl);
     imageTarget = target;
     imageFile = null;
+    imagePreviewUrl = "";
+    imageFileError = "";
+    imageDragOver = false;
     imageAltText = "";
     imageIsPrimary = false;
     uploadOpen = true;
+  }
+
+  function selectImageFile(file: File | null) {
+    if (imagePreviewUrl.startsWith("blob:"))
+      URL.revokeObjectURL(imagePreviewUrl);
+    imagePreviewUrl = "";
+    imageFileError = "";
+    if (!file) {
+      imageFile = null;
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      imageFileError = "Choose a JPEG, PNG, or WebP image.";
+      imageFile = null;
+      return;
+    }
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+      imageFileError = "The image must be non-empty and no larger than 5 MB.";
+      imageFile = null;
+      return;
+    }
+    imageFile = file;
+    imagePreviewUrl = URL.createObjectURL(file);
   }
 
   function closeUpload() {
@@ -381,16 +412,54 @@
     <div class="grid gap-3 sm:grid-cols-2">
       <Field label="Image file" required>
         {#snippet children({ id, describedBy })}
+          <label
+            for={id}
+            aria-describedby={describedBy}
+            class="flex min-h-36 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-line bg-surface-muted px-5 py-6 text-center transition-colors hover:border-ink hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink {imageDragOver
+              ? 'border-ink bg-surface'
+              : ''}"
+            ondragover={(event) => {
+              event.preventDefault();
+              imageDragOver = true;
+            }}
+            ondragleave={() => (imageDragOver = false)}
+            ondrop={(event) => {
+              event.preventDefault();
+              imageDragOver = false;
+              selectImageFile(event.dataTransfer?.files?.[0] ?? null);
+            }}
+          >
+            <span class="text-sm font-semibold text-ink"
+              >{imageFile
+                ? "Image selected"
+                : "Drop an image here or click to browse"}</span
+            >
+            <span class="mt-1 text-xs text-ink-muted"
+              >JPEG, PNG, or WebP · up to 5 MB</span
+            >
+            {#if imageFile}<span
+                class="mt-2 max-w-full truncate text-xs text-ink"
+                >{imageFile.name}</span
+              >{/if}
+            {#if imagePreviewUrl}<img
+                src={imagePreviewUrl}
+                alt="Preview"
+                class="mt-3 max-h-32 max-w-full rounded-md object-contain"
+              />{/if}
+          </label>
           <input
             {id}
             aria-describedby={describedBy}
-            class="input w-full"
+            class="sr-only"
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             required
             onchange={(event) =>
-              (imageFile = event.currentTarget.files?.[0] ?? null)}
+              selectImageFile(event.currentTarget.files?.[0] ?? null)}
           />
+          {#if imageFileError}<p class="mt-1 text-xs text-error" role="alert">
+              {imageFileError}
+            </p>{/if}
         {/snippet}
       </Field>
       <Field label="Alt text">

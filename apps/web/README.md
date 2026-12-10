@@ -26,18 +26,19 @@ supports public listing and booking websites.
 
 ## Pages
 
-| Path                                                                               | Purpose                                                                    |
-| :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
-| `/setup`, `/login`, `/change-password`                                             | Initial installation and account access.                                   |
-| `/`                                                                                | Today's arrivals, departures, in-house guests, and room attention.         |
-| `/bookings`, `/receipts/verify`                                                    | Booking management and receipt verification.                               |
-| `/guests`                                                                          | Property guest directory.                                                  |
-| `/rooms`, `/rooms/types`                                                           | Room inventory and room types.                                             |
-| `/catalog/services`, `/catalog/amenities`, `/catalog/images`                       | Property catalog and image management.                                     |
-| `/finance`, `/finance/expenses`, `/finance/categories`, `/finance/payment-methods` | Payments, expenses, and finance settings.                                  |
-| `/logs`, `/staff`                                                                  | Audit history and the current property's staff roster.                     |
-| `/admin/properties`, `/admin/accounts`                                             | Global-admin property (with county/town filtering) and account management. |
-| `/admin/locations/counties`, `/admin/locations/towns`                              | Global-admin county and town management under the Location dropdown.       |
+| Path                                                                               | Purpose                                                              |
+| :--------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
+| `/setup`, `/login`, `/change-password`                                             | Initial installation and account access.                             |
+| `/`                                                                                | Today's arrivals, departures, in-house guests, and room attention.   |
+| `/bookings`, `/receipts/verify`                                                    | Booking management and receipt verification.                         |
+| `/guests`                                                                          | Property guest directory.                                            |
+| `/rooms`, `/rooms/types`                                                           | Room inventory and room types.                                       |
+| `/catalog/services`, `/catalog/amenities`, `/catalog/images`                       | Property catalog and image management.                               |
+| `/finance`, `/finance/expenses`, `/finance/categories`, `/finance/payment-methods` | Payments, expenses, and finance settings.                            |
+| `/logs`, `/staff`                                                                  | Audit history and the current property's staff roster.               |
+| `/admin/properties`                                                                | Global-admin property management (with county/town filtering).       |
+| `/staff?view=accounts`                                                             | Unified global-admin account management.                             |
+| `/admin/locations/counties`, `/admin/locations/towns`                              | Global-admin county and town management under the Location dropdown. |
 
 Navigation entries are filtered by the current user's global role or role at
 the selected property. The API independently authorizes every protected

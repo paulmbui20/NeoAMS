@@ -217,11 +217,18 @@ export const adminRoutes =
       const { id } = parse(s.object({ id: s.string() }), req.params);
       const patch = parse(UpdateAdminUser, req.body);
       let current = users.findById(id);
-      if (patch.name !== undefined) {
-        current = users.setName(id, patch.name);
-      }
-      if (patch.phone !== undefined) {
-        current = users.setPhone(id, patch.phone);
+      if (
+        patch.name !== undefined ||
+        patch.email !== undefined ||
+        patch.phone !== undefined ||
+        patch.image !== undefined
+      ) {
+        current = users.setAccountDetails(id, {
+          name: patch.name,
+          email: patch.email,
+          phone: patch.phone,
+          image: patch.image,
+        });
       }
       if (patch.role !== undefined) {
         current = admin.setUserRole(id, patch.role, req.user.id, req.user.role);

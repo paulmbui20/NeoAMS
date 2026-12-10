@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { api, ApiError } from "$lib/api/client";
   import { session } from "$lib/api/session.svelte";
@@ -41,6 +42,8 @@
     role: string;
     name: string;
     email: string;
+    phone?: string | null;
+    image?: string | null;
     banned: boolean;
     mustChangePassword: boolean;
     createdAt: string;
@@ -51,6 +54,10 @@
     name: string;
     email: string;
     role: string;
+    phone?: string | null;
+    image?: string | null;
+    properties?: { id: number; name: string }[];
+    banned?: boolean;
   };
 
   const roleOptions = [
@@ -62,6 +69,25 @@
   ];
 
   let staff = $state<StaffMember[]>([]);
+  let adminAccounts = $state<Account[]>([]);
+  let adminEditTarget = $state<Account | null>(null);
+  let adminEditName = $state("");
+  let adminEditEmail = $state("");
+  let adminEditPhone = $state("");
+  let adminEditRole = $state("user");
+  let adminEditImage = $state("");
+  let adminEditImageFile = $state<File | null>(null);
+  let adminEditImagePreview = $state("");
+  let adminEditImageError = $state("");
+  let adminEditBusy = $state(false);
+  let adminCreateOpen = $state(false);
+  let adminCreateBusy = $state(false);
+  let adminCreateName = $state("");
+  let adminCreateEmail = $state("");
+  let adminCreatePassword = $state("");
+  let adminResetTarget = $state<Account | null>(null);
+  let adminResetPassword = $state("");
+  let adminActionBusy = $state(false);
   let allUsers = $state<Account[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -91,6 +117,14 @@
     propertyId: number;
   } | null>(null);
   let removeBusy = $state(false);
+  let banTarget = $state<{ member: StaffMember; propertyId: number } | null>(
+    null,
+  );
+  let banBusy = $state(false);
+  let unbanTarget = $state<{ member: StaffMember; propertyId: number } | null>(
+    null,
+  );
+  let unbanBusy = $state(false);
   let resetTarget = $state<{
     member: StaffMember;
     propertyId: number;
@@ -102,6 +136,102 @@
     propertyId: number;
   } | null>(null);
   let roleBusy = $state(false);
+  let editTarget = $state<StaffMember | null>(null);
+  let editName = $state("");
+  let editEmail = $state("");
+  let editPhone = $state("");
+  let editImage = $state("");
+  let editImagePreview = $state("");
+  let editImageFile = $state<File | null>(null);
+  let editImageError = $state("");
+  let editImageDragOver = $state(false);
+  let editBusy = $state(false);
+
+  function openEdit(member: StaffMember) {
+    editTarget = member;
+    editName = member.name;
+    editEmail = member.email;
+    editPhone = member.phone ?? "";
+    editImage = member.image ?? "";
+    editImagePreview = editImage
+      ? editImage.startsWith("/")
+        ? `/api/v1${editImage}`
+        : editImage
+      : "";
+    editImageFile = null;
+    editImageError = "";
+  }
+
+  function chooseProfileImage(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    selectProfileImage(input.files?.[0] ?? null, input);
+  }
+
+  function selectProfileImage(file: File | null, input?: HTMLInputElement) {
+    if (editImagePreview.startsWith("blob:"))
+      URL.revokeObjectURL(editImagePreview);
+    editImagePreview = "";
+    editImageError = "";
+    if (!file) {
+      editImageFile = null;
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      editImageError = "Choose a JPEG, PNG, or WebP image.";
+      if (input) input.value = "";
+      editImageFile = null;
+      return;
+    }
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+      editImageError = "Image must be non-empty and no larger than 5 MB.";
+      if (input) input.value = "";
+      editImageFile = null;
+      return;
+    }
+    editImageFile = file;
+    editImagePreview = URL.createObjectURL(file);
+  }
+
+  async function saveEdit(event: SubmitEvent) {
+    event.preventDefault();
+    const target = editTarget;
+    const propertyId = rosterPropertyId;
+    if (!target || propertyId === null) return;
+    editBusy = true;
+    try {
+      if (editImageFile) {
+        const form = new FormData();
+        form.append("file", editImageFile);
+        const uploaded = await api.post<{ url: string }>(
+          `/properties/${propertyId}/staff/${target.id}/account-image`,
+          form,
+        );
+        editImage = uploaded.url;
+        editImagePreview = `/api/v1${uploaded.url}`;
+      }
+      await api.patch(`/properties/${propertyId}/staff/${target.id}/account`, {
+        name: editName.trim(),
+        email: editEmail.trim(),
+        phone: editPhone.trim() || null,
+        image: editImage.trim() || null,
+      });
+      toast.success(
+        "Account updated",
+        `${editName.trim()}’s details were saved.`,
+      );
+      editTarget = null;
+      await load();
+    } catch (err) {
+      toast.error(
+        "Account could not be updated",
+        err instanceof ApiError
+          ? err.message
+          : "Please check the details and try again.",
+      );
+    } finally {
+      editBusy = false;
+    }
+  }
 
   const filteredStaff = $derived.by(() => {
     const term = q.trim().toLowerCase();
@@ -113,6 +243,177 @@
         .includes(term),
     );
   });
+
+  const showAdminAccounts = $derived(
+    session.isAdmin && page.url.searchParams.get("view") === "accounts",
+  );
+
+  async function loadAdminAccounts() {
+    if (!session.isAdmin) return;
+    try {
+      const result = await api.get<{ data: Account[] }>("/admin/users", {
+        query: { limit: 100, offset: 0 },
+      });
+      adminAccounts = result.data;
+    } catch (err) {
+      toast.error(
+        "Could not load accounts",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    }
+  }
+
+  function openAdminEdit(account: Account) {
+    adminEditTarget = account;
+    adminEditName = account.name;
+    adminEditEmail = account.email;
+    adminEditRole = account.role;
+    adminEditPhone = account.phone ?? "";
+    adminEditImage = account.image ?? "";
+    adminEditImagePreview = adminEditImage
+      ? adminEditImage.startsWith("/")
+        ? `/api/v1${adminEditImage}`
+        : adminEditImage
+      : "";
+    adminEditImageFile = null;
+    adminEditImageError = "";
+  }
+
+  function chooseAdminImage(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    if (adminEditImagePreview.startsWith("blob:"))
+      URL.revokeObjectURL(adminEditImagePreview);
+    adminEditImagePreview = "";
+    adminEditImageError = "";
+    if (!file) {
+      adminEditImageFile = null;
+      return;
+    }
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+      !file.size ||
+      file.size > 5 * 1024 * 1024
+    ) {
+      adminEditImageError =
+        "Choose a non-empty JPEG, PNG, or WebP image up to 5 MB.";
+      input.value = "";
+      adminEditImageFile = null;
+      return;
+    }
+    adminEditImageFile = file;
+    adminEditImagePreview = URL.createObjectURL(file);
+  }
+
+  async function saveAdminEdit(event: SubmitEvent) {
+    event.preventDefault();
+    const target = adminEditTarget;
+    if (!target) return;
+    adminEditBusy = true;
+    try {
+      if (adminEditImageFile) {
+        const form = new FormData();
+        form.append("file", adminEditImageFile);
+        const uploaded = await api.post<{ url: string }>(
+          "/admin/uploads",
+          form,
+        );
+        adminEditImage = uploaded.url;
+      }
+      await api.patch(`/admin/users/${target.id}`, {
+        name: adminEditName.trim(),
+        email: adminEditEmail.trim(),
+        role: adminEditRole,
+        phone: adminEditPhone.trim() || null,
+        image: adminEditImage || null,
+      });
+      toast.success("Account updated");
+      adminEditTarget = null;
+      await loadAdminAccounts();
+    } catch (err) {
+      toast.error(
+        "Account could not be updated",
+        err instanceof ApiError
+          ? err.message
+          : "Please check the details and try again.",
+      );
+    } finally {
+      adminEditBusy = false;
+    }
+  }
+
+  async function createAdminAccount(event: SubmitEvent) {
+    event.preventDefault();
+    adminCreateBusy = true;
+    try {
+      await api.post("/admin/users", {
+        name: adminCreateName.trim(),
+        email: adminCreateEmail.trim(),
+        role: "user",
+        tempPassword: adminCreatePassword,
+        mustChangePassword: true,
+      });
+      toast.success(
+        "Account created",
+        "The user must change their password after signing in.",
+      );
+      adminCreateOpen = false;
+      adminCreateName = "";
+      adminCreateEmail = "";
+      adminCreatePassword = "";
+      await loadAdminAccounts();
+    } catch (err) {
+      toast.error(
+        "Account could not be created",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      adminCreateBusy = false;
+    }
+  }
+
+  async function toggleAdminBan(account: Account) {
+    adminActionBusy = true;
+    try {
+      await api.post(
+        `/admin/users/${account.id}/${account.banned ? "unban" : "ban"}`,
+        account.banned ? {} : { reason: "Disabled by administrator" },
+      );
+      toast.success(account.banned ? "Account unbanned" : "Account banned");
+      await loadAdminAccounts();
+    } catch (err) {
+      toast.error(
+        "Could not update account status",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      adminActionBusy = false;
+    }
+  }
+
+  async function resetAdminPassword(event: SubmitEvent) {
+    event.preventDefault();
+    if (!adminResetTarget) return;
+    adminActionBusy = true;
+    try {
+      await api.post(`/admin/users/${adminResetTarget.id}/reset-password`, {
+        newPassword: adminResetPassword,
+      });
+      toast.success(
+        "Password reset",
+        "The user's existing sessions have been revoked.",
+      );
+      adminResetTarget = null;
+      adminResetPassword = "";
+    } catch (err) {
+      toast.error(
+        "Could not reset password",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      adminActionBusy = false;
+    }
+  }
 
   async function load() {
     const propertyId = workspace.currentId;
@@ -390,6 +691,55 @@
     }
   }
 
+  async function banStaffAccount() {
+    const target = banTarget;
+    if (!target) return;
+    banBusy = true;
+    try {
+      await api.post(
+        `/properties/${target.propertyId}/staff/${target.member.id}/ban`,
+        { reason: "Suspended by property administrator" },
+      );
+      toast.success(
+        "Account banned",
+        `${target.member.name} can no longer sign in.`,
+      );
+      banTarget = null;
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not ban account",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      banBusy = false;
+    }
+  }
+
+  async function unbanStaffAccount() {
+    const target = unbanTarget;
+    if (!target) return;
+    unbanBusy = true;
+    try {
+      await api.post(
+        `/properties/${target.propertyId}/staff/${target.member.id}/unban`,
+      );
+      toast.success(
+        "Account unbanned",
+        `${target.member.name} can sign in again.`,
+      );
+      unbanTarget = null;
+      await load();
+    } catch (err) {
+      toast.error(
+        "Could not unban account",
+        err instanceof ApiError ? err.message : "Please try again.",
+      );
+    } finally {
+      unbanBusy = false;
+    }
+  }
+
   onMount(async () => {
     if (!session.loading && !session.isSignedIn) {
       await goto("/login", { replaceState: true });
@@ -397,6 +747,8 @@
     }
     await workspace.load();
     await loadUsersIfAdmin();
+    if (session.isAdmin && page.url.searchParams.get("view") === "accounts")
+      await loadAdminAccounts();
   });
 
   $effect(() => {
@@ -425,8 +777,10 @@
 </script>
 
 <PageHeader
-  title="Staff"
-  description="The roster of the property and who is allowed to work here."
+  title={showAdminAccounts ? "Accounts" : "Staff"}
+  description={showAdminAccounts
+    ? "All user accounts and their property assignments."
+    : "The roster of the property and who is allowed to work here."}
 >
   {#snippet actions()}
     <div class="flex items-center gap-2">
@@ -439,15 +793,89 @@
         <RefreshCw class="size-4 {loading ? 'animate-spin' : ''}" />
         <span class="sr-only">Refresh</span>
       </Button>
-      <Button onclick={openAddModal}>
-        <Plus class="size-4 mr-1.5" />
-        Add Member
-      </Button>
+      {#if showAdminAccounts}
+        <Button variant="secondary" onclick={() => goto("/staff")}
+          >Property staff</Button
+        >
+        <Button onclick={() => (adminCreateOpen = true)}>
+          <UserPlus class="mr-1.5 size-4" />Create account
+        </Button>
+      {:else if session.isAdmin}
+        <Button
+          variant="secondary"
+          onclick={() => {
+            void goto("/staff?view=accounts");
+            void loadAdminAccounts();
+          }}>All accounts</Button
+        >
+      {/if}
+      {#if !showAdminAccounts}<Button onclick={openAddModal}>
+          <Plus class="size-4 mr-1.5" />
+          Add Member
+        </Button>{/if}
     </div>
   {/snippet}
 </PageHeader>
 
-{#if !workspace.ready}
+{#if showAdminAccounts}
+  <div class="space-y-3">
+    <SearchField
+      bind:value={q}
+      placeholder="Search accounts…"
+      label="Search accounts"
+      class="sm:max-w-sm"
+    />
+    <div class="panel overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead
+          ><tr class="border-b border-line text-ink-muted"
+            ><th class="p-3">Name</th><th class="p-3">Email</th><th class="p-3"
+              >Global role</th
+            ><th class="p-3">Property</th><th class="p-3">Phone</th><th
+              class="p-3">Status</th
+            ><th class="p-3">Actions</th></tr
+          ></thead
+        >
+        <tbody
+          >{#each adminAccounts.filter((account) => !q.trim() || `${account.name} ${account.email}`
+                .toLowerCase()
+                .includes(q.trim().toLowerCase())) as account (account.id)}
+            <tr class="border-b border-line last:border-0"
+              ><td class="p-3 font-medium">{account.name}</td><td class="p-3"
+                >{account.email}</td
+              ><td class="p-3">{roleLabel(account.role)}</td><td class="p-3"
+                >{account.properties?.map((p) => p.name).join(", ") || "—"}</td
+              ><td class="p-3">{account.phone || "—"}</td><td class="p-3"
+                >{account.banned ? "Banned" : "Active"}</td
+              ><td class="p-3"
+                ><div class="flex gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => openAdminEdit(account)}>Edit</Button
+                  ><Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={adminActionBusy}
+                    onclick={() => toggleAdminBan(account)}
+                    >{account.banned ? "Unban" : "Ban"}</Button
+                  ><Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => {
+                      adminResetTarget = account;
+                      adminResetPassword = "";
+                    }}>Reset</Button
+                  >
+                </div></td
+              ></tr
+            >
+          {/each}</tbody
+        >
+      </table>
+    </div>
+  </div>
+{:else if !workspace.ready}
   <div class="panel p-6 text-center text-sm text-ink-muted">Loading…</div>
 {:else if !workspace.currentId}
   <PropertyRequired />
@@ -539,6 +967,14 @@
               <Button
                 size="sm"
                 variant="secondary"
+                onclick={() => openEdit(member)}
+                disabled={rosterPropertyId === null}
+              >
+                Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
                 onclick={() => requestResetPassword(member)}
                 disabled={rosterPropertyId === null}
                 title="Generate temporary password"
@@ -555,6 +991,33 @@
               >
                 <UserMinus class="size-3.5 text-error" />
               </Button>
+              {#if member.banned && member.userId !== session.user?.id}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() => {
+                    if (rosterPropertyId !== null)
+                      unbanTarget = { member, propertyId: rosterPropertyId };
+                  }}
+                  disabled={rosterPropertyId === null}
+                  title="Unban account"
+                >
+                  Unban
+                </Button>
+              {:else if !member.banned && member.userId !== session.user?.id}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onclick={() => {
+                    if (rosterPropertyId !== null)
+                      banTarget = { member, propertyId: rosterPropertyId };
+                  }}
+                  disabled={rosterPropertyId === null}
+                  title="Ban account"
+                >
+                  Ban
+                </Button>
+              {/if}
             </div>
           </td>
         {/snippet}
@@ -562,6 +1025,138 @@
     {/if}
   </div>
 {/if}
+
+<Modal
+  title="Edit account details"
+  open={adminEditTarget !== null}
+  onclose={() => {
+    if (!adminEditBusy) adminEditTarget = null;
+  }}
+  width="max-w-lg"
+>
+  <form class="space-y-4" onsubmit={saveAdminEdit}>
+    <Field label="Name"
+      ><Input bind:value={adminEditName} required maxlength={100} /></Field
+    >
+    <Field label="Email"
+      ><Input type="email" bind:value={adminEditEmail} required /></Field
+    >
+    <Field label="Phone (Kenya)"
+      ><Input bind:value={adminEditPhone} placeholder="0712 345 678" /></Field
+    >
+    <Field label="Global role"
+      ><select
+        class="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm"
+        bind:value={adminEditRole}
+        ><option value="user">User</option><option value="admin"
+          >Administrator</option
+        ></select
+      ></Field
+    >
+    <Field label="Profile picture"
+      ><input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onchange={chooseAdminImage}
+        class="block w-full cursor-pointer rounded-md border border-line bg-surface p-2 text-sm hover:border-ink"
+      /><small class="text-xs text-ink-muted"
+        >JPEG, PNG, or WebP; maximum 5 MB.</small
+      >{#if adminEditImageError}<p role="alert" class="text-xs text-error">
+          {adminEditImageError}
+        </p>{/if}{#if adminEditImagePreview}<img
+          src={adminEditImagePreview}
+          alt="Profile preview"
+          class="mt-2 size-20 rounded-full object-cover"
+        />{/if}</Field
+    >
+    <div class="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        onclick={() => (adminEditTarget = null)}
+        disabled={adminEditBusy}>Cancel</Button
+      ><Button type="submit" disabled={adminEditBusy}
+        >{adminEditBusy ? "Saving…" : "Save details"}</Button
+      >
+    </div>
+  </form>
+</Modal>
+
+<Modal
+  title="Create account"
+  open={adminCreateOpen}
+  onclose={() => {
+    if (!adminCreateBusy) adminCreateOpen = false;
+  }}
+  width="max-w-lg"
+>
+  <form class="space-y-4" onsubmit={createAdminAccount}>
+    <Field label="Name"
+      ><Input bind:value={adminCreateName} required maxlength={100} /></Field
+    >
+    <Field label="Email"
+      ><Input type="email" bind:value={adminCreateEmail} required /></Field
+    >
+    <Field label="Temporary password"
+      ><Input
+        type="password"
+        bind:value={adminCreatePassword}
+        required
+        minlength={10}
+        autocomplete="new-password"
+      /></Field
+    >
+    <p class="text-xs text-ink-muted">
+      New accounts start as standard users and must change this password after
+      signing in.
+    </p>
+    <div class="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        onclick={() => (adminCreateOpen = false)}
+        disabled={adminCreateBusy}>Cancel</Button
+      ><Button type="submit" disabled={adminCreateBusy}
+        >{adminCreateBusy ? "Creating…" : "Create account"}</Button
+      >
+    </div>
+  </form>
+</Modal>
+
+<Modal
+  title="Reset account password"
+  open={adminResetTarget !== null}
+  onclose={() => {
+    if (!adminActionBusy) adminResetTarget = null;
+  }}
+  width="max-w-lg"
+>
+  <form class="space-y-4" onsubmit={resetAdminPassword}>
+    <p class="text-sm text-ink-muted">
+      Set a new password for {adminResetTarget?.name}. Active sessions will be
+      revoked.
+    </p>
+    <Field label="New password"
+      ><Input
+        type="password"
+        bind:value={adminResetPassword}
+        required
+        minlength={10}
+        autocomplete="new-password"
+      /></Field
+    >
+    <div class="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        onclick={() => (adminResetTarget = null)}
+        disabled={adminActionBusy}>Cancel</Button
+      ><Button type="submit" disabled={adminActionBusy}
+        >{adminActionBusy ? "Resetting…" : "Reset password"}</Button
+      >
+    </div>
+  </form>
+</Modal>
 
 <!-- Add Staff Modal -->
 <Modal
@@ -726,6 +1321,84 @@
   {/snippet}
 </Modal>
 
+<Modal
+  title="Edit account details"
+  open={editTarget !== null}
+  onclose={() => {
+    if (!editBusy) editTarget = null;
+  }}
+  width="max-w-lg"
+>
+  <form class="space-y-4" onsubmit={saveEdit}>
+    <Field label="Name">
+      <Input bind:value={editName} required maxlength={100} />
+    </Field>
+    <Field label="Email">
+      <Input type="email" bind:value={editEmail} required />
+    </Field>
+    <Field label="Phone (Kenya)">
+      <Input bind:value={editPhone} placeholder="0712 345 678" />
+    </Field>
+    <Field label="Profile picture">
+      <label
+        class="flex min-h-32 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-line bg-surface-muted px-5 py-5 text-center transition-colors hover:border-ink hover:bg-surface focus-within:outline-none focus-within:ring-2 focus-within:ring-ink {editImageDragOver
+          ? 'border-ink bg-surface'
+          : ''}"
+        ondragover={(event) => {
+          event.preventDefault();
+          editImageDragOver = true;
+        }}
+        ondragleave={() => (editImageDragOver = false)}
+        ondrop={(event) => {
+          event.preventDefault();
+          editImageDragOver = false;
+          selectProfileImage(event.dataTransfer?.files?.[0] ?? null);
+        }}
+      >
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onchange={chooseProfileImage}
+          class="sr-only"
+          aria-label="Choose profile picture"
+        />
+        <span class="text-sm font-semibold text-ink"
+          >{editImageFile
+            ? "Image selected"
+            : "Drop an image here or click to browse"}</span
+        >
+        <span class="mt-1 text-xs text-ink-muted"
+          >JPEG, PNG, or WebP · up to 5 MB</span
+        >
+      </label>
+      {#if editImageError}<p class="text-xs text-error">
+          {editImageError}
+        </p>{/if}
+      {#if editImageFile}<p class="text-xs text-ink-muted">
+          Selected: {editImageFile.name}
+        </p>{/if}
+      {#if editImagePreview}<img
+          src={editImagePreview}
+          alt="Profile preview"
+          class="mt-3 size-24 rounded-full border border-line object-cover"
+        />{/if}
+    </Field>
+    <div class="flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        onclick={() => (editTarget = null)}
+        disabled={editBusy}
+      >
+        Cancel
+      </Button>
+      <Button type="submit" disabled={editBusy}>
+        {editBusy ? "Saving…" : "Save details"}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
 <ConfirmDialog
   open={resetTarget !== null}
   title="Reset password"
@@ -757,4 +1430,25 @@
   loading={removeBusy}
   onconfirm={() => void remove()}
   oncancel={() => (confirmRemove = null)}
+/>
+
+<ConfirmDialog
+  open={banTarget !== null}
+  title="Ban account"
+  description={`Ban ${banTarget?.member.name ?? "this account"}? They will be signed out and unable to sign in.`}
+  confirmLabel="Ban account"
+  loading={banBusy}
+  onconfirm={() => void banStaffAccount()}
+  oncancel={() => (banTarget = null)}
+/>
+
+<ConfirmDialog
+  open={unbanTarget !== null}
+  title="Unban account"
+  description={`Restore sign-in access for ${unbanTarget?.member.name ?? "this account"}?`}
+  confirmLabel="Unban account"
+  tone="default"
+  loading={unbanBusy}
+  onconfirm={() => void unbanStaffAccount()}
+  oncancel={() => (unbanTarget = null)}
 />
