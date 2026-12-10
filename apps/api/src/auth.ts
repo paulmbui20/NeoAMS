@@ -18,6 +18,8 @@ export const createAuth = (
       enabled: true,
       disableSignUp: true, // Disable public sign-ups as per spec
       revokeSessionsOnPasswordReset: true,
+      minPasswordLength: 10,
+      maxPasswordLength: 100,
       sendResetPassword: async ({ user, url }) => {
         if (!passwordResetEmail)
           throw new Error("Password reset email delivery is unavailable.");

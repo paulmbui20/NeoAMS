@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import { api, ApiError } from "$lib/api/client";
+  import { session } from "$lib/api/session.svelte";
   import Alert from "$lib/components/ui/Alert.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Field from "$lib/components/ui/Field.svelte";
@@ -39,6 +40,7 @@
         token,
         newPassword: password,
       });
+      session.clear();
       done = true;
       password = "";
       confirmPassword = "";
@@ -97,8 +99,8 @@
                 type="password"
                 bind:value={password}
                 autocomplete="new-password"
-                minlength={8}
-                maxlength={128}
+                minlength={10}
+                maxlength={100}
                 required
               />
             {/snippet}
@@ -111,8 +113,8 @@
                 type="password"
                 bind:value={confirmPassword}
                 autocomplete="new-password"
-                minlength={8}
-                maxlength={128}
+                minlength={10}
+                maxlength={100}
                 required
               />
             {/snippet}

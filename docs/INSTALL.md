@@ -86,12 +86,15 @@ environment panel. Use a hostname without a scheme or trailing slash for
 | `SETUP_TOKEN`                 | Yes          | Generated one-time setup gate. Keep private and use it on `/setup` for the initial admin.                                                |
 | `SMTP_HOST`                   | No           | SMTP hostname. Set this with `SMTP_FROM` to enable password-reset emails.                                                                |
 | `SMTP_FROM`                   | No           | Sender address for password-reset messages; required when `SMTP_HOST` is set.                                                            |
-| `SMTP_PORT`                   | No           | SMTP port; defaults to `587`. Port `465` automatically enables TLS.                                                                      |
-| `SMTP_SECURE`                 | No           | Set `true` to use TLS for other ports.                                                                                                   |
+| `SMTP_PORT`                   | No           | SMTP port; defaults to `587`, where STARTTLS is required. Port `465` automatically enables implicit TLS.                                 |
+| `SMTP_SECURE`                 | No           | Set `true` to use implicit TLS for other ports.                                                                                          |
 | `SMTP_USER` / `SMTP_PASSWORD` | No           | Optional SMTP credentials. Configure both together or leave both empty.                                                                  |
 | `ACME_EMAIL`                  | Raw VPS only | Email for Let's Encrypt certificate notices.                                                                                             |
 | `CF_DNS_API_TOKEN`            | Raw VPS only | Cloudflare token scoped to the zone with DNS Edit and Zone Read. Used only for DNS-01 certificate issuance.                              |
 | `WATCHTOWER_POLL_INTERVAL`    | No           | Seconds between registry checks; default `300` (five minutes).                                                                           |
+
+For local development, unauthenticated Mailpit on `localhost:1025` is allowed
+without TLS. Other SMTP connections require STARTTLS or implicit TLS.
 
 The Compose files set the API's `DB_FILE_NAME`, `UPLOAD_DIR`, `PORT`,
 `BETTER_AUTH_URL`, `FRONTEND_URL`, `TRUST_PROXY`, and `SETUP_TOKEN`. They set

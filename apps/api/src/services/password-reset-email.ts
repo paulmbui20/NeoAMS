@@ -120,10 +120,18 @@ export function createPasswordResetEmailService(
 
   const getTransporter = () => {
     if (!transporter) {
+      const secure = env.SMTP_SECURE || env.SMTP_PORT === 465;
+      const localMailpit =
+        env.SMTP_PORT === 1025 &&
+        ["localhost", "127.0.0.1", "::1"].includes(
+          env.SMTP_HOST!.toLowerCase(),
+        ) &&
+        !env.SMTP_USER;
       transporter = nodemailer.createTransport({
         host: env.SMTP_HOST!,
         port: env.SMTP_PORT,
-        secure: env.SMTP_SECURE || env.SMTP_PORT === 465,
+        secure,
+        requireTLS: !secure && !localMailpit,
         pool: true,
         maxConnections: 2,
         maxMessages: 100,

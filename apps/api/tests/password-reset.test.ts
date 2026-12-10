@@ -91,6 +91,7 @@ describe("password reset email security", () => {
       await createUser(ctx, {
         email: "reset-flow@example.com",
         password: "Original123!",
+        mustChangePassword: true,
       });
 
       const sessionCookie = await signIn(
@@ -122,10 +123,25 @@ describe("password reset email security", () => {
       await ctx.services.passwordResetEmail.enqueue(resetEmail);
       expect(jobs[1]!.options.jobId).toBe(jobs[0]!.options.jobId);
 
+      const shortPassword = await ctx.app.inject({
+        method: "POST",
+        url: "/api/auth/reset-password",
+        payload: { token, newPassword: "Short123" },
+      });
+      expect(shortPassword.statusCode).not.toBe(200);
+
+      const longPassword = await ctx.app.inject({
+        method: "POST",
+        url: "/api/auth/reset-password",
+        payload: { token, newPassword: "A".repeat(101) },
+      });
+      expect(longPassword.statusCode).not.toBe(200);
+
+      const recoveredPassword = "A".repeat(100);
       const reset = await ctx.app.inject({
         method: "POST",
         url: "/api/auth/reset-password",
-        payload: { token, newPassword: "Changed123!" },
+        payload: { token, newPassword: recoveredPassword },
       });
       expect(reset.statusCode).toBe(200);
 
@@ -142,6 +158,42 @@ describe("password reset email security", () => {
         payload: { email: "reset-flow@example.com", password: "Original123!" },
       });
       expect(oldPassword.statusCode).toBe(401);
+
+      const recoveredSession = await signIn(
+        ctx,
+        "reset-flow@example.com",
+        recoveredPassword,
+      );
+      const currentUser = await ctx.app.inject({
+        method: "GET",
+        url: "/api/v1/me",
+        headers: { cookie: recoveredSession },
+      });
+      expect(currentUser.json().mustChangePassword).toBe(true);
+
+      const changed = await ctx.app.inject({
+        method: "POST",
+        url: "/api/v1/me/password",
+        headers: {
+          cookie: recoveredSession,
+          "content-type": "application/json",
+        },
+        payload: {
+          currentPassword: recoveredPassword,
+          newPassword: "Changed123!",
+        },
+      });
+      expect(changed.statusCode).toBe(200);
+
+      const recoveredAgain = await ctx.app.inject({
+        method: "POST",
+        url: "/api/auth/sign-in/email",
+        payload: {
+          email: "reset-flow@example.com",
+          password: recoveredPassword,
+        },
+      });
+      expect(recoveredAgain.statusCode).toBe(401);
       const newPassword = await ctx.app.inject({
         method: "POST",
         url: "/api/auth/sign-in/email",

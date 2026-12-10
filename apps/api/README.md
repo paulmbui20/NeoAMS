@@ -103,6 +103,7 @@ MAX_UPLOAD_BYTES=5242880
 RATE_LIMIT_ENABLED=true
 RATE_LIMIT_SIGN_IN_MAX=10
 # Optional SMTP delivery for password recovery
+# For local Mailpit, SMTP_HOST=localhost and SMTP_PORT=1025 (no auth).
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_SECURE=false
@@ -117,7 +118,7 @@ SMTP_FROM=
 
 ### Password reset email delivery
 
-The login page's **Forgot your password?** link uses Better Auth's native request and reset endpoints. Configure `SMTP_HOST` and `SMTP_FROM` to enable delivery. `SMTP_PORT` defaults to `587`; port `465` uses TLS automatically, or set `SMTP_SECURE=true`. Set both `SMTP_USER` and `SMTP_PASSWORD` when the SMTP server requires authentication. Leave all SMTP values empty to disable password reset delivery.
+The login page's **Forgot your password?** link uses Better Auth's native request and reset endpoints. Configure `SMTP_HOST` and `SMTP_FROM` to enable delivery. SMTP submission requires STARTTLS by default; port `465` uses implicit TLS automatically, or set `SMTP_SECURE=true` for implicit TLS on another port. The unauthenticated loopback Mailpit setup (`localhost:1025`) is exempt so local testing works without TLS. Set both `SMTP_USER` and `SMTP_PASSWORD` when the SMTP server requires authentication. Leave all SMTP values empty to disable password reset delivery.
 
 Reset messages are added durably to a Bunqueue SQLite queue and sent asynchronously by a worker running **inside the API process**. There is no separate worker command or Celery-style process to start. The worker starts with the API, retries transient send failures up to five times with exponential backoff, and resumes persisted jobs after an API restart. Permanent SMTP 5xx rejections are not retried. `BUNQUEUE_DATA_PATH` can point to a writable persistent file; by default the queue database is created beside `DB_FILE_NAME`. In Docker, the default path is on the API's persistent `/data` volume. Queue payloads encrypt the recipient and reset link with a key derived from `BETTER_AUTH_SECRET`; keep that secret stable while jobs may still be queued.
 

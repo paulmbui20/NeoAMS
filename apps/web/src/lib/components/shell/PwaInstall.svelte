@@ -3,6 +3,11 @@
   import { Download } from "lucide-svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Modal from "$lib/components/ui/Modal.svelte";
+  import {
+    clearInstallPrompt,
+    getInstallPrompt,
+    setInstallPrompt,
+  } from "./pwa-install.svelte";
 
   type InstallPromptEvent = Event & {
     prompt: () => Promise<void>;
@@ -19,7 +24,6 @@
     );
   }
 
-  let deferredPrompt = $state<InstallPromptEvent | null>(null);
   let instructionsOpen = $state(false);
   let installed = $state(false);
   let promptFailed = $state(false);
@@ -27,22 +31,22 @@
   function handleBeforeInstallPrompt(event: Event) {
     if (!isInstallPromptEvent(event)) return;
     event.preventDefault();
-    deferredPrompt = event;
+    setInstallPrompt(event);
   }
 
   function handleAppInstalled() {
     installed = true;
-    deferredPrompt = null;
+    clearInstallPrompt();
   }
 
   async function installApp() {
-    const prompt = deferredPrompt;
+    const prompt = getInstallPrompt();
     if (!prompt) {
       instructionsOpen = true;
       return;
     }
 
-    deferredPrompt = null;
+    clearInstallPrompt();
     try {
       await prompt.prompt();
       const choice = await prompt.userChoice;
