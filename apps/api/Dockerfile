@@ -1,6 +1,6 @@
 # Build a standalone API executable. The runtime stage receives only the
 # executable and the SQL migrations required at startup, never TypeScript files.
-FROM oven/bun:1.4-alpine AS build
+FROM oven/bun:1.5-alpine AS build
 
 WORKDIR /app
 COPY package.json bun.lock ./
@@ -21,7 +21,7 @@ RUN mkdir -p /out/drizzle \
     done \
  && bun build src/server.ts --compile --minify --sourcemap=none --outfile /out/neoams-api
 
-FROM oven/bun:1.4-alpine AS runtime
+FROM oven/bun:1.5-alpine AS runtime
 
 ENV DB_FILE_NAME=/data/neoams.sqlite \
     UPLOAD_DIR=/data/uploads \
