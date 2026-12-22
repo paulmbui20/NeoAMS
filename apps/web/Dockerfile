@@ -3,7 +3,7 @@
 # runtime is plain Node — no Bun needed in the final image.
 #
 #   docker build -f apps/web/Dockerfile -t neoams-web .
-FROM oven/bun:1.4-alpine AS build
+FROM oven/bun:1.5-alpine AS build
 
 WORKDIR /app
 
